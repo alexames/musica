@@ -344,6 +344,33 @@ describe('ScaleTest', function()
     end
   end)
 
+  it('should reach the octave after the last note of any mode', function()
+    for _, mode in ipairs{Mode.major, Mode.whole_tone, Mode.chromatic} do
+      local scale = Scale{tonic=Pitch.d4, mode=mode}
+      local length = compat.len(mode)
+      expect(scale[length]).to.be_equal_to(Pitch.d5)
+      expect(scale[-length]).to.be_equal_to(Pitch.d3)
+    end
+  end)
+
+  it('should have twelve notes in the chromatic scale', function()
+    local scale = Scale{tonic=Pitch.c4, mode=Mode.chromatic}
+    expect(scale:get_pitches()).to.be_equal_to(
+      List{Pitch.c4, Pitch.dflat4, Pitch.d4, Pitch.eflat4, Pitch.e4,
+           Pitch.f4, Pitch.fsharp4, Pitch.g4, Pitch.aflat4, Pitch.a4,
+           Pitch.bflat4, Pitch.b4})
+    for index = 0, 127 do
+      expect(scale:to_scale_index(index)).to.be_equal_to(index - 60)
+    end
+  end)
+
+  it('should spell a whole-tone scale without triple accidentals', function()
+    local scale = Scale{tonic=Pitch.c4, mode=Mode.whole_tone}
+    expect(scale:get_pitches()).to.be_equal_to(
+      List{Pitch.c4, Pitch.d4, Pitch.e4, Pitch.fsharp4,
+           Pitch.aflat4, Pitch.bflat4})
+  end)
+
   it('should name the problem when asked about a non-pitch', function()
     local scale = Scale{tonic=Pitch.c4, mode=Mode.major}
     expect(function() scale:contains('c4') end).to.throw()
