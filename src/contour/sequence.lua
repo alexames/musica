@@ -37,7 +37,8 @@ ContourSequence = class 'ContourSequence' : extends(Contour) {
   end,
 
   --- Realize the whole phrase. `frames` is either an array of frames (one per
-  -- contour) or a single frame applied to every contour.
+  -- contour) or a single frame applied to every contour. A rhythm in a single
+  -- frame is the rhythm of each segment, so every segment must have its length.
   -- @treturn Figure
   realize = function(self, frames)
     local list = self:_is_frame_list(frames)
