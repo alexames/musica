@@ -1,9 +1,8 @@
 -- Integration tests for Generator
 -- Usage: lua tests/test_generator.lua
 
--- Require z3 before llx to avoid strict mode conflicts
--- with z3's global registration
-local z3 = require 'z3'
+-- z3 is not required here, so that this also tests that musica.generation can
+-- load it by itself.
 
 local unit = require 'llx.unit'
 local llx = require 'llx'
@@ -391,10 +390,11 @@ describe('Generated figures', function()
     expect(count).to.be_equal_to(4)
   end)
 
-  local function lengths_for(count, total)
+  local function lengths_for(count, total, precision)
     local figure = generate(
       {generation.TotalDurationRule{exact_total = total}},
-      {context = {num_notes = count}}):generate_one()
+      {context = {num_notes = count, duration_precision = precision}})
+      :generate_one()
     local lengths = {}
     for i, note in ipairs(figure.notes) do
       lengths[i] = string.format('%.4g', note.duration)
@@ -412,9 +412,54 @@ describe('Generated figures', function()
 
   it('should not search long for a total it cannot write', function()
     local start = os.clock()
-    expect(lengths_for(24, 7.2)).to.be_equal_to(('0.3 '):rep(24):sub(1, -2))
-    expect(lengths_for(32, 9.6)).to.be_equal_to(('0.3 '):rep(32):sub(1, -2))
+    for _, case in ipairs{{24, 7.2}, {32, 9.6}, {32, 32 / 3}} do
+      local unusual, total = 0, 0
+      for length in lengths_for(case[1], case[2]):gmatch('%S+') do
+        total = total + tonumber(length)
+        if tonumber(length) % 0.125 ~= 0 then unusual = unusual + 1 end
+      end
+      expect(math.abs(total - case[2]) < 0.001).to.be_truthy()
+      expect(unusual).to.be_equal_to(1)
+    end
     expect(os.clock() - start < 10).to.be_truthy()
+  end)
+
+  it('should share out long totals', function()
+    expect(lengths_for(3, 23)).to.be_equal_to('7 8 8')
+    expect(lengths_for(5, 16)).to.be_equal_to('3 3 3 3 4')
+  end)
+
+  it('should not search long among few notes', function()
+    local start = os.clock()
+    expect(lengths_for(8, 7.3)).to_not.be_nil()
+    expect(lengths_for(8, 8 + 1 / 3, 96)).to_not.be_nil()
+    expect(lengths_for(8, 5 + 1 / 12, 12)).to_not.be_nil()
+    expect(os.clock() - start < 10).to.be_truthy()
+  end)
+
+  it('should leave no note much longer than the others', function()
+    for _, case in ipairs{{31, 47.123}, {16, 17.3}, {27, 41.787}} do
+      for length in lengths_for(case[1], case[2]):gmatch('%S+') do
+        expect(tonumber(length) <= 2).to.be_truthy()
+      end
+    end
+  end)
+
+  it('should not search long around an unusual length', function()
+    local start = os.clock()
+    for _, count in ipairs{16, 32} do
+      local generator = generate({
+        generation.FixedDurationRule{index = 1, duration = 0.3},
+        generation.TotalDurationRule{exact_total = count / 2}},
+        {context = {num_notes = count}})
+      expect((generator:validate(generator:generate_one()))).to.be_truthy()
+      generator = generate({
+        generation.DurationRangeRule{min_duration = 1, max_duration = 1.5},
+        generation.TotalDurationRule{exact_total = count + 2.25}},
+        {context = {num_notes = count}})
+      expect((generator:validate(generator:generate_one()))).to.be_truthy()
+    end
+    expect(os.clock() - start < 20).to.be_truthy()
   end)
 
   it('should vary pitches in a range of their own', function()
