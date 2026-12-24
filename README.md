@@ -63,10 +63,17 @@ ldoc .
 
 ## Running Tests
 
+`tests/support/use_sources.lua` makes the tests load this checkout's sources
+rather than an installed musica. llx and lua-midi must be installed.
+
 ```sh
 cd tests
-lua5.4 test_core_music.lua
+LUA_INIT=@support/use_sources.lua lua5.4 test_suite.lua
 ```
+
+Each `test_*.lua` file runs the same way. `test_generator.lua` and
+`test_rules.lua` also need lua-z3. On Windows,
+`run_tests.ps1` runs everything, taking lua-z3 from a sibling checkout.
 
 ## License
 
