@@ -334,6 +334,145 @@ describe('Generator', function()
   end)
 end)
 
+describe('Generated figures', function()
+  local contour = require 'musica.contour'
+
+  local function numbers(figure)
+    local result = {}
+    for i, note in ipairs(figure.notes) do
+      result[i] = llx.tointeger(note.pitch)
+    end
+    return table.concat(result, ' ')
+  end
+
+  local function generate(rules, args)
+    args = args or {}
+    args.rules = rules
+    args.context = args.context or {num_notes = 5}
+    return generation.Generator(args)
+  end
+
+  it('should be audible when the rules leave everything open', function()
+    local figure = generate{}:generate_one()
+    expect(#figure.notes).to.be_equal_to(5)
+    for _, note in ipairs(figure.notes) do
+      expect(note.duration).to.be_equal_to(1)
+      expect(note.volume).to.be_equal_to(0.8)
+      expect(llx.tointeger(note.pitch) >= 48).to.be_truthy()
+      expect(llx.tointeger(note.pitch) <= 84).to.be_truthy()
+    end
+  end)
+
+  it('should repeat with the same seed and vary with others', function()
+    local seen, count = {}, 0
+    for seed = 1, 5 do
+      local first = numbers(generate({}, {seed = seed}):generate_one())
+      local second = numbers(generate({}, {seed = seed}):generate_one())
+      expect(first).to.be_equal_to(second)
+      if not seen[first] then seen[first], count = true, count + 1 end
+    end
+    expect(count).to.be_equal_to(5)
+  end)
+
+  it('should each differ from the others', function()
+    local generator = generate({
+      generation.PitchRangeRule{min_pitch = 60, max_pitch = 61},
+      generation.TotalDurationRule{exact_total = 2},
+      generation.FixedDurationRule{index = 1, duration = 1},
+    }, {context = {num_notes = 2}})
+    local seen, count = {}, 0
+    for _, figure in generator:generate_all() do
+      local line = numbers(figure)
+      expect(seen[line]).to.be_nil()
+      seen[line] = true
+      count = count + 1
+      expect((generator:validate(figure))).to.be_truthy()
+    end
+    expect(count).to.be_equal_to(4)
+  end)
+
+  local function lengths_for(count, total)
+    local figure = generate(
+      {generation.TotalDurationRule{exact_total = total}},
+      {context = {num_notes = count}}):generate_one()
+    local lengths = {}
+    for i, note in ipairs(figure.notes) do
+      lengths[i] = string.format('%.4g', note.duration)
+    end
+    table.sort(lengths)
+    return table.concat(lengths, ' ')
+  end
+
+  it('should share out a total', function()
+    expect(lengths_for(4, 16)).to.be_equal_to('4 4 4 4')
+    expect(lengths_for(5, 1)).to.be_equal_to('0.125 0.125 0.25 0.25 0.25')
+    expect(lengths_for(32, 4))
+      .to.be_equal_to(('0.125 '):rep(32):sub(1, -2))
+  end)
+
+  it('should not search long for a total it cannot write', function()
+    local start = os.clock()
+    expect(lengths_for(24, 7.2)).to.be_equal_to(('0.3 '):rep(24):sub(1, -2))
+    expect(lengths_for(32, 9.6)).to.be_equal_to(('0.3 '):rep(32):sub(1, -2))
+    expect(os.clock() - start < 10).to.be_truthy()
+  end)
+
+  it('should vary pitches in a range of their own', function()
+    for _, range in ipairs{{24, 47}, {86, 100}, {28, 50}} do
+      local seen, count = {}, 0
+      for seed = 1, 4 do
+        local figure = generate({generation.PitchRangeRule{
+          min_pitch = range[1], max_pitch = range[2]}}, {seed = seed})
+          :generate_one()
+        for _, note in ipairs(figure.notes) do
+          local number = llx.tointeger(note.pitch)
+          if not seen[number] then seen[number], count = true, count + 1 end
+        end
+      end
+      expect(count >= 8).to.be_truthy()
+    end
+  end)
+
+  it('should keep defaults for the notes that rules leave open', function()
+    local figure = generate({
+      generation.FixedDurationRule{index = 2, duration = 4},
+      generation.FixedVolumeRule{index = 3, volume = 0.3}}):generate_one()
+    for i, note in ipairs(figure.notes) do
+      expect(note.duration).to.be_equal_to(i == 2 and 4 or 1)
+      expect(note.volume).to.be_equal_to(i == 3 and 0.3 or 0.8)
+    end
+  end)
+
+  it('should fill a beat with triplets', function()
+    local rules = {generation.TotalDurationRule{exact_total = 1}}
+    for i = 1, 3 do
+      rules[i + 1] =
+        generation.FixedDurationRule{index = i, duration = 1 / 3}
+    end
+    local generator = generate(rules, {context = {num_notes = 3}})
+    local figure = generator:generate_one()
+    expect(figure).to_not.be_nil()
+    expect((generator:validate(figure))).to.be_truthy()
+  end)
+
+  it('should have the shape of a contour', function()
+    for _, shape in ipairs{
+        contour.arc{from = 0, peak = 3, to = 0}, contour.turn{},
+        contour.pedal{}, contour.ascend_to{to = 4}} do
+      for seed = 1, 3 do
+        local figure = generate({shape:to_rule()},
+          {seed = seed, context = {num_notes = 4}}):generate_one()
+        expect((shape:match(figure.notes))).to.be_truthy()
+      end
+    end
+  end)
+
+  it('should reject an unknown property to be distinct by', function()
+    expect(function() generate({}, {distinct_by = {'colour'}}) end)
+      .to.throw()
+  end)
+end)
+
 if llx.main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end

@@ -26,7 +26,10 @@ AllOfRule = class 'AllOfRule' : extends(Rule) {
   -- @tparam[opt='all_of'] string args.name Rule name
   __init = function(self, args)
     args = args or {}
-    Rule.__init(self, {name = args.name or 'all_of'})
+    Rule.__init(self, {
+      name = args.name or 'all_of',
+      enabled = args.enabled,
+    })
     self.rules = List(args.rules or {})
   end,
 
@@ -68,10 +71,7 @@ AllOfRule = class 'AllOfRule' : extends(Rule) {
         end
       end
     end
-    if #constraints == 0 then
-      return nil
-    end
-    return z3.And(compat.unpack(constraints))
+    return ctx:all(constraints)
   end,
 
   __tostring = function(self)
@@ -80,6 +80,7 @@ AllOfRule = class 'AllOfRule' : extends(Rule) {
 }
 
 --- Composite rule that requires ANY child rule to pass.
+-- With no enabled child, no figure passes.
 -- @type AnyOfRule
 AnyOfRule = class 'AnyOfRule' : extends(Rule) {
   --- Creates a new AnyOfRule.
@@ -89,7 +90,10 @@ AnyOfRule = class 'AnyOfRule' : extends(Rule) {
   -- @tparam[opt='any_of'] string args.name Rule name
   __init = function(self, args)
     args = args or {}
-    Rule.__init(self, {name = args.name or 'any_of'})
+    Rule.__init(self, {
+      name = args.name or 'any_of',
+      enabled = args.enabled,
+    })
     self.rules = List(args.rules or {})
   end,
 
@@ -126,15 +130,12 @@ AnyOfRule = class 'AnyOfRule' : extends(Rule) {
     for i, child_rule in ipairs(self.rules) do
       if child_rule.enabled then
         local c = child_rule:to_z3(ctx)
-        if c then
-          constraints:insert(c)
-        end
+        -- A child that every melody passes makes the whole rule pass.
+        if not c then return nil end
+        constraints:insert(c)
       end
     end
-    if #constraints == 0 then
-      return nil
-    end
-    return z3.Or(compat.unpack(constraints))
+    return ctx:any(constraints)
   end,
 
   __tostring = function(self)
@@ -143,6 +144,7 @@ AnyOfRule = class 'AnyOfRule' : extends(Rule) {
 }
 
 --- Composite rule that negates a child rule.
+-- When the child is disabled, every figure passes.
 -- @type NotRule
 NotRule = class 'NotRule' : extends(Rule) {
   --- Creates a new NotRule.
@@ -151,7 +153,10 @@ NotRule = class 'NotRule' : extends(Rule) {
   -- @tparam Rule args.rule The rule to negate
   -- @tparam[opt='not'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'not'})
+    Rule.__init(self, {
+      name = args.name or 'not',
+      enabled = args.enabled,
+    })
     self.child = args.rule
   end,
 
@@ -161,6 +166,7 @@ NotRule = class 'NotRule' : extends(Rule) {
   -- @treturn boolean true if child rule fails
   -- @treturn string|nil error message if validation fails
   validate = function(self, figure)
+    if not self.child.enabled then return true end
     local ok, _ = self.child:validate(figure)
     if ok then
       return false, compat.format(
@@ -175,11 +181,12 @@ NotRule = class 'NotRule' : extends(Rule) {
   -- @tparam GenerationContext ctx The generation context
   -- @treturn z3.expr Z3 constraint expression
   to_z3 = function(self, ctx)
+    if not self.child.enabled then return nil end
     local c = self.child:to_z3(ctx)
     if c then
       return z3.Not(c)
     end
-    return nil
+    return ctx:never()
   end,
 
   __tostring = function(self)

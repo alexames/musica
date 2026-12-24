@@ -653,6 +653,184 @@ describe('MonotonicVolumeRule', function()
   end)
 end)
 
+describe('Every rule', function()
+  local P = Pitch
+  local contour = require 'musica.contour'
+  local d_major = Scale{tonic = P.d4, mode = Mode.major}
+  local C, D = P.c4, P.d4
+  local Up, Down = Direction.up, Direction.down
+
+  -- A few pitches, durations and volumes, so that figures often come close to
+  -- the edge of a rule.
+  local pitches = {58, 60, 61, 62, 62, 64, 66, 67}
+  local durations = {0.25, 0.333, 0.5, 1, 0.249, 0.501, 0.5}
+  local volumes = {0.2, 0.5, 0.667, 0.8, 0.499, 0.501, 0.5}
+
+  local function rising() return AscendingPitchRule{} end
+  local rules = {
+    InScaleRule{scale = d_major},
+    StartOnPitchRule{pitch = C},
+    EndOnPitchRule{pitch = D},
+    PitchRangeRule{min_pitch = C, max_pitch = P.e4},
+    MaxIntervalRule{max_semitones = 3},
+    ConjunctMotionRule{},
+    AscendingPitchRule{},
+    DescendingPitchRule{strict = false},
+    OvershootRule{source_pitch = C, target_pitch = D},
+    OvershootRule{source_pitch = C, target_pitch = D, peak_position = 3},
+    OvershootRule{source_pitch = C, target_pitch = D, peak_position = 1},
+    OvershootRule{source_pitch = 66, target_pitch = 60, overshoot_amount = 2},
+    OvershootRule{source_pitch = C, target_pitch = D, overshoot_amount = 0},
+    generation.DurationRangeRule{min_duration = 1 / 3, max_duration = 0.5},
+    generation.TotalDurationRule{exact_total = 1},
+    generation.TotalDurationRule{min_total = 2 / 3, max_total = 2},
+    generation.FixedDurationRule{index = 3, duration = 1 / 3},
+    generation.VolumeRangeRule{min_volume = 0.5, max_volume = 2 / 3},
+    generation.FixedVolumeRule{index = 2, volume = 2 / 3},
+    generation.MonotonicVolumeRule{increasing = true},
+    generation.MonotonicVolumeRule{increasing = false, strict = true},
+    AllOfRule{},
+    AllOfRule{rules = {rising()}},
+    AllOfRule{rules = {rising(), InScaleRule{scale = d_major}}},
+    AnyOfRule{},
+    AnyOfRule{rules = {rising()}},
+    AnyOfRule{rules = {rising(), StartOnPitchRule{pitch = C}}},
+    AnyOfRule{rules = {rising(), AllOfRule{}}},
+    AnyOfRule{rules = {AscendingPitchRule{enabled = false}}},
+    NotRule{rule = rising()},
+    NotRule{rule = AllOfRule{}},
+    NotRule{rule = AnyOfRule{}},
+    NotRule{rule = AscendingPitchRule{enabled = false}},
+    NotRule{rule = generation.FixedVolumeRule{index = 3, volume = 0.5}},
+    NotRule{rule = generation.VolumeRangeRule{
+      min_volume = 0.5, max_volume = 1}},
+    NotRule{rule = generation.DurationRangeRule{
+      min_duration = 0.25, max_duration = 0.5}},
+    NotRule{rule = generation.FixedDurationRule{index = 1, duration = 0.5}},
+    NotRule{rule = generation.TotalDurationRule{exact_total = 1}},
+    NotRule{rule = generation.TotalDurationRule{min_total = 1}},
+    generation.DurationRangeRule{min_duration = 0.5},
+    generation.VolumeRangeRule{max_volume = 0.5},
+    contour.ascend_to{to = 4}:to_rule(),
+    contour.descend_to{to = 0}:to_rule{anchor = 4},
+    contour.stepwise_walk{direction = Up}:to_rule{scale = d_major},
+    contour.stepwise_walk{direction = Down}:to_rule{scale = d_major},
+    contour.arc{from = 0, peak = 4, to = 0}:to_rule(),
+    contour.arc{from = 4, peak = 0, to = 4}:to_rule(),
+    contour.pedal{}:to_rule(),
+    contour.neighbor_turn{}:to_rule(),
+    contour.neighbor_turn{center = 0, neighbor = -1}:to_rule(),
+    contour.double_neighbor{}:to_rule(),
+    contour.turn{}:to_rule(),
+    contour.zigzag{}:to_rule(),
+    contour.leap_then_hold{}:to_rule{anchor = 4, target = 0},
+    contour.free_scale_indices{indices = llx.List{0, 2, 0}}:to_rule(),
+    contour.chromatic_glide{direction = Up}:to_rule(),
+    contour.chromatic_glide{}:to_rule(),
+    (contour.ascend_to{to = 2} .. contour.pedal{}):to_rule{
+      {length = 2}, {length = 2}},
+  }
+
+  local state = 3
+  local function pick(choices)
+    state = state * 48271 % 2147483647
+    return choices[state % #choices + 1]
+  end
+
+  local figures = {}
+  for i = 0, 119 do
+    local melody = {}
+    for j = 1, i % 6 do
+      melody[j] = {pitch = pick(pitches), duration = pick(durations),
+                   volume = pick(volumes)}
+    end
+    figures[i + 1] = Figure{duration = 0, melody = melody}
+  end
+  -- Shapes that chance seldom makes.
+  for _, line in ipairs{
+      {60, 62, 64, 66}, {66, 64, 62, 61}, {60, 61, 62, 63}, {63, 62, 61, 60},
+      {60, 64, 64, 62}, {60, 64, 62}, {60, 60, 64, 62}, {60, 64, 62, 64, 62},
+      {60, 66, 62, 64, 62}, {66, 66, 60}, {66, 67, 60}, {60, 62, 62},
+      {62, 60, 62}, {60, 62, 60}, {60, 62, 58, 60}, {62, 60, 58, 60},
+      {60, 60, 60}, {67, 60, 60}, {60, 62, 60, 62}, {60, 67, 67, 67},
+      {60, 62, 62, 62}, {60, 64, 64}} do
+    table.insert(figures, make_figure(line))
+  end
+
+  local function pin(ctx, figure)
+    for i, note in ipairs(figure.notes) do
+      ctx:add_constraint(ctx:pitch_at(i):eq(ctx:pitch_to_z3(note.pitch)))
+      ctx:add_constraint(
+        ctx:duration_at(i):eq(ctx:duration_to_z3(note.duration)))
+      ctx:add_constraint(ctx:volume_at(i):eq(ctx:volume_to_z3(note.volume)))
+    end
+  end
+
+  -- Returns a function that tells whether a figure satisfies the constraint a
+  -- rule gives to Z3. It has a context for each number of notes: Lua does not
+  -- know how much memory one takes, so making many can use all there is.
+  local function constraint_of(rule)
+    local contexts = {}
+    return function(figure)
+      local count = #figure.notes
+      local ctx = contexts[count]
+      if not ctx then
+        ctx = generation.GenerationContext{num_notes = count}
+        contexts[count] = ctx
+        local constraint = rule:to_z3(ctx)
+        if constraint then ctx:add_constraint(constraint) end
+      end
+      ctx:get_solver():push()
+      pin(ctx, figure)
+      local result = ctx:get_solver():check()
+      ctx:get_solver():pop()
+      return result == 'sat'
+    end
+  end
+
+  for index, rule in ipairs(rules) do
+    it('should validate what it generates, and only that: '
+      .. index .. ' ' .. rule.name, function()
+      local allows = constraint_of(rule)
+      for _, figure in ipairs(figures) do
+        local ok, message = rule:validate(figure)
+        if ok ~= allows(figure) then
+          local line = {}
+          for i, note in ipairs(figure.notes) do
+            line[i] = string.format('%s:%s:%s', llx.tointeger(note.pitch),
+              note.duration, note.volume)
+          end
+          error(string.format('%s: validate gives %s (%s) for %s',
+            tostring(rule), tostring(ok), tostring(message),
+            table.concat(line, ' ')))
+        end
+      end
+    end)
+  end
+
+  it('should be left out when it is not enabled', function()
+    for _, class in ipairs{
+        InScaleRule, StartOnPitchRule, EndOnPitchRule, MaxIntervalRule,
+        ConjunctMotionRule, AscendingPitchRule, OvershootRule,
+        generation.DurationRangeRule, generation.TotalDurationRule,
+        generation.FixedDurationRule, generation.VolumeRangeRule,
+        generation.FixedVolumeRule, generation.MonotonicVolumeRule,
+        AllOfRule, AnyOfRule, NotRule, generation.ContourRule} do
+      expect(class{enabled = false}.enabled).to.be_falsy()
+      expect(class{}.enabled).to.be_truthy()
+    end
+    expect(PitchRangeRule{min_pitch = C, max_pitch = D, enabled = false}
+      .enabled).to.be_falsy()
+  end)
+
+  it('should raise when the precision cannot express a value', function()
+    local ctx = generation.GenerationContext{
+      num_notes = 1, duration_precision = 4}
+    local fixed = generation.FixedDurationRule{index = 1, duration = 0.3}
+    expect(function() fixed:to_z3(ctx) end).to.throw()
+  end)
+end)
+
 if llx.main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end

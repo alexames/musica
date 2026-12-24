@@ -7,7 +7,6 @@
 
 local llx = require 'llx'
 local compat = require 'llx.compat'
-local z3 = require 'z3'
 local rule_module = require 'musica.generation.rule'
 
 local _ENV, _M = llx.environment.create_module_environment()
@@ -32,7 +31,10 @@ OvershootRule = class 'OvershootRule' : extends(Rule) {
   -- for the peak (1-based index)
   -- @tparam[opt='overshoot'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'overshoot'})
+    Rule.__init(self, {
+      name = args.name or 'overshoot',
+      enabled = args.enabled,
+    })
     self.source_pitch = args.source_pitch
     self.target_pitch = args.target_pitch
     self.overshoot_amount = args.overshoot_amount or 2
@@ -66,14 +68,9 @@ OvershootRule = class 'OvershootRule' : extends(Rule) {
         notes[#notes].pitch, self.target_pitch)
     end
 
-    -- Find peak
-    local peak_idx, peak_val = 1, tointeger(notes[1].pitch)
-    for i, note in ipairs(notes) do
-      local val = tointeger(note.pitch)
-      if val > peak_val then
-        peak_val = val
-        peak_idx = i
-      end
+    local peak_val = -math.huge
+    for _, note in ipairs(notes) do
+      peak_val = math.max(peak_val, tointeger(note.pitch))
     end
 
     -- Peak must exceed target by overshoot_amount
@@ -84,18 +81,40 @@ OvershootRule = class 'OvershootRule' : extends(Rule) {
         peak_val, target, self.overshoot_amount)
     end
 
-    -- Peak must not be first or last
-    if peak_idx == 1 or peak_idx == #notes then
+    if peak_val <= source then
+      return false, 'Melody does not rise from its first note'
+    end
+
+    -- One rise, then one fall. The peak may last several notes.
+    local falling = false
+    for i = 2, #notes do
+      local previous = tointeger(notes[i - 1].pitch)
+      local current = tointeger(notes[i].pitch)
+      if current < previous then
+        falling = true
+      elseif current > previous and falling then
+        return false, compat.format('Note %d rises after the peak', i)
+      end
+    end
+
+    if self.peak_position then
+      local peak = self:_is_inside(#notes) and notes[self.peak_position]
+      if not peak or tointeger(peak.pitch) ~= peak_val then
+        return false, compat.format('Peak is not at position %d',
+          self.peak_position)
+      end
+    elseif tointeger(notes[#notes].pitch) == peak_val
+        and tointeger(notes[#notes - 1].pitch) ~= peak_val then
       return false, 'Peak cannot be first or last note'
     end
 
-    -- If peak_position is specified, check it matches
-    if self.peak_position and peak_idx ~= self.peak_position then
-      return false, compat.format('Peak at position %d, expected %d',
-        peak_idx, self.peak_position)
-    end
-
     return true
+  end,
+
+  -- Whether the peak position is after the first of n notes and before the
+  -- last.
+  _is_inside = function(self, n)
+    return self.peak_position > 1 and self.peak_position < n
   end,
 
   --- Converts to Z3 constraints.
@@ -103,76 +122,40 @@ OvershootRule = class 'OvershootRule' : extends(Rule) {
   -- @tparam GenerationContext ctx The generation context
   -- @treturn z3.expr Z3 constraint expression
   to_z3 = function(self, ctx)
-    local z3_ctx = ctx:get_z3_context()
     local pitch_vars = ctx:get_pitch_vars()
     local n = #pitch_vars
 
-    if n < 3 then
-      return nil
+    if n < 3 or self.peak_position and not self:_is_inside(n) then
+      return ctx:never()
     end
 
     local source = ctx:pitch_to_z3(self.source_pitch)
     local target = ctx:pitch_to_z3(self.target_pitch)
-    local min_peak = z3_ctx:int_val(
-      tointeger(self.target_pitch) + self.overshoot_amount)
+    local min_peak =
+      ctx:int_val(tointeger(self.target_pitch) + self.overshoot_amount)
 
-    local constraints = List{}
-
-    -- First note is source
-    constraints:insert(pitch_vars[1]:eq(source))
-
-    -- Last note is target
-    constraints:insert(pitch_vars[n]:eq(target))
-
-    if self.peak_position then
-      -- Fixed peak position
-      local peak_var = pitch_vars[self.peak_position]
-      constraints:insert(peak_var:ge(min_peak))
-
-      -- Ascending to peak (non-strict to allow repeated notes)
-      for i = 2, self.peak_position do
-        constraints:insert(pitch_vars[i]:ge(pitch_vars[i-1]))
-      end
-
-      -- Descending from peak (non-strict)
-      for i = self.peak_position + 1, n do
-        constraints:insert(pitch_vars[i]:le(pitch_vars[i-1]))
-      end
-
-      return z3.And(compat.unpack(constraints))
-    else
-      -- Peak position is variable - use disjunction over possible positions
-      local peak_options = List{}
-      for peak_idx = 2, n - 1 do
-        local peak_constraints = List{}
-        local peak_var = pitch_vars[peak_idx]
-
-        -- This position is >= min_peak
-        peak_constraints:insert(peak_var:ge(min_peak))
-
-        -- It's the maximum (no other position is higher)
-        for i = 1, n do
-          if i ~= peak_idx then
-            peak_constraints:insert(pitch_vars[i]:le(peak_var))
-          end
+    -- One rise to a peak and one fall from it; either may hold a pitch.
+    local peak_options = List{}
+    local first = self.peak_position or 2
+    local last = self.peak_position or n - 1
+    for peak_idx = first, last do
+      local peak_var = pitch_vars[peak_idx]
+      local peak_constraints = List{peak_var:ge(min_peak), peak_var:gt(source)}
+      for i = 2, n do
+        if i <= peak_idx then
+          peak_constraints:insert(pitch_vars[i]:ge(pitch_vars[i - 1]))
+        else
+          peak_constraints:insert(pitch_vars[i]:le(pitch_vars[i - 1]))
         end
-
-        -- Ascending to this peak
-        for i = 2, peak_idx do
-          peak_constraints:insert(pitch_vars[i]:ge(pitch_vars[i-1]))
-        end
-
-        -- Descending from this peak
-        for i = peak_idx + 1, n do
-          peak_constraints:insert(pitch_vars[i]:le(pitch_vars[i-1]))
-        end
-
-        peak_options:insert(z3.And(compat.unpack(peak_constraints)))
       end
-
-      constraints:insert(z3.Or(compat.unpack(peak_options)))
-      return z3.And(compat.unpack(constraints))
+      peak_options:insert(ctx:all(peak_constraints))
     end
+
+    return ctx:all(List{
+      pitch_vars[1]:eq(source),
+      pitch_vars[n]:eq(target),
+      ctx:any(peak_options),
+    })
   end,
 
   __tostring = function(self)

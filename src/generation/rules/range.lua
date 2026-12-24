@@ -5,7 +5,6 @@
 
 local llx = require 'llx'
 local compat = require 'llx.compat'
-local z3 = require 'z3'
 local rule_module = require 'musica.generation.rule'
 
 local _ENV, _M = llx.environment.create_module_environment()
@@ -26,7 +25,10 @@ PitchRangeRule = class 'PitchRangeRule' : extends(Rule) {
   -- @tparam Pitch|number args.max_pitch Maximum allowed pitch
   -- @tparam[opt='pitch_range'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'pitch_range'})
+    Rule.__init(self, {
+      name = args.name or 'pitch_range',
+      enabled = args.enabled,
+    })
     self.min_pitch = tointeger(args.min_pitch)
     self.max_pitch = tointeger(args.max_pitch)
   end,
@@ -64,10 +66,7 @@ PitchRangeRule = class 'PitchRangeRule' : extends(Rule) {
       constraints:insert(pitch_var:le(z3_ctx:int_val(self.max_pitch)))
     end
 
-    if #constraints == 0 then
-      return nil
-    end
-    return z3.And(compat.unpack(constraints))
+    return ctx:all(constraints)
   end,
 
   __tostring = function(self)

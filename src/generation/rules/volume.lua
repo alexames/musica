@@ -5,7 +5,6 @@
 
 local llx = require 'llx'
 local compat = require 'llx.compat'
-local z3 = require 'z3'
 local rule_module = require 'musica.generation.rule'
 
 local _ENV, _M = llx.environment.create_module_environment()
@@ -14,6 +13,7 @@ local class = llx.class
 local List = llx.List
 
 local Rule = rule_module.Rule
+local TOLERANCE = rule_module.TOLERANCE
 
 --- Rule constraining volumes to a specific range.
 -- @type VolumeRangeRule
@@ -21,11 +21,14 @@ VolumeRangeRule = class 'VolumeRangeRule' : extends(Rule) {
   --- Creates a new VolumeRangeRule.
   -- @tparam VolumeRangeRule self
   -- @tparam table args Configuration table
-  -- @tparam number args.min_volume Minimum allowed volume (0.0-1.0)
-  -- @tparam number args.max_volume Maximum allowed volume (0.0-1.0)
+  -- @tparam[opt] number args.min_volume Minimum allowed volume (0.0-1.0)
+  -- @tparam[opt] number args.max_volume Maximum allowed volume (0.0-1.0)
   -- @tparam[opt='volume_range'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'volume_range'})
+    Rule.__init(self, {
+      name = args.name or 'volume_range',
+      enabled = args.enabled,
+    })
     self.min_volume = args.min_volume
     self.max_volume = args.max_volume
   end,
@@ -37,11 +40,11 @@ VolumeRangeRule = class 'VolumeRangeRule' : extends(Rule) {
   -- @treturn string|nil error message if validation fails
   validate = function(self, figure)
     for i, note in ipairs(figure.notes) do
-      if note.volume < self.min_volume then
+      if self.min_volume and note.volume < self.min_volume - TOLERANCE then
         return false, compat.format('Note %d volume %.3f below minimum %.3f',
           i, note.volume, self.min_volume)
       end
-      if note.volume > self.max_volume then
+      if self.max_volume and note.volume > self.max_volume + TOLERANCE then
         return false, compat.format('Note %d volume %.3f above maximum %.3f',
           i, note.volume, self.max_volume)
       end
@@ -55,22 +58,16 @@ VolumeRangeRule = class 'VolumeRangeRule' : extends(Rule) {
   -- @treturn z3.expr Z3 constraint expression
   to_z3 = function(self, ctx)
     local constraints = List{}
-    local min_z3 = ctx:volume_to_z3(self.min_volume)
-    local max_z3 = ctx:volume_to_z3(self.max_volume)
-
     for i, volume_var in ipairs(ctx:get_volume_vars()) do
-      constraints:insert(volume_var:ge(min_z3))
-      constraints:insert(volume_var:le(max_z3))
+      constraints:insert(ctx:between(volume_var, self.min_volume,
+        self.max_volume, ctx:get_volume_precision()))
     end
 
-    if #constraints == 0 then
-      return nil
-    end
-    return z3.And(compat.unpack(constraints))
+    return ctx:all(constraints)
   end,
 
   __tostring = function(self)
-    return compat.format('VolumeRangeRule{min=%.3f, max=%.3f}',
+    return compat.format('VolumeRangeRule{min=%s, max=%s}',
       self.min_volume, self.max_volume)
   end,
 }
@@ -85,7 +82,10 @@ FixedVolumeRule = class 'FixedVolumeRule' : extends(Rule) {
   -- @tparam number args.volume The required volume (0.0-1.0)
   -- @tparam[opt='fixed_volume'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'fixed_volume'})
+    Rule.__init(self, {
+      name = args.name or 'fixed_volume',
+      enabled = args.enabled,
+    })
     self.index = args.index
     self.volume = args.volume
   end,
@@ -96,13 +96,13 @@ FixedVolumeRule = class 'FixedVolumeRule' : extends(Rule) {
   -- @treturn boolean true if volume matches
   -- @treturn string|nil error message if validation fails
   validate = function(self, figure)
-    if self.index > #figure.notes then
+    if not figure.notes[self.index] then
       return false, compat.format(
         'Note index %d out of range (figure has %d notes)',
         self.index, #figure.notes)
     end
     local note = figure.notes[self.index]
-    if math.abs(note.volume - self.volume) > 0.001 then
+    if math.abs(note.volume - self.volume) > TOLERANCE then
       return false, compat.format('Note %d volume %.3f != required %.3f',
         self.index, note.volume, self.volume)
     end
@@ -116,10 +116,10 @@ FixedVolumeRule = class 'FixedVolumeRule' : extends(Rule) {
   to_z3 = function(self, ctx)
     local volume_var = ctx:volume_at(self.index)
     if not volume_var then
-      return nil
+      return ctx:never()
     end
-    local volume_z3 = ctx:volume_to_z3(self.volume)
-    return volume_var:eq(volume_z3)
+    return ctx:between(volume_var, self.volume, self.volume,
+      ctx:get_volume_precision())
   end,
 
   __tostring = function(self)
@@ -141,7 +141,10 @@ MonotonicVolumeRule = class 'MonotonicVolumeRule' : extends(Rule) {
   -- must strictly increase/decrease
   -- @tparam[opt='monotonic_volume'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'monotonic_volume'})
+    Rule.__init(self, {
+      name = args.name or 'monotonic_volume',
+      enabled = args.enabled,
+    })
     self.increasing = args.increasing
     self.strict = args.strict or false
   end,
@@ -206,10 +209,7 @@ MonotonicVolumeRule = class 'MonotonicVolumeRule' : extends(Rule) {
       end
     end
 
-    if #constraints == 0 then
-      return nil
-    end
-    return z3.And(compat.unpack(constraints))
+    return ctx:all(constraints)
   end,
 
   __tostring = function(self)
