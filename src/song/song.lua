@@ -28,8 +28,8 @@ local styles = tostringf_module.styles
 --   * Bridge https://en.wikipedia.org/wiki/Bridge_(music)
 
 --- A piece of music: channels, and what is needed to print or play them.
--- `tempo` is a Tempo, `meter` a Meter and `key` a Scale. Each may instead be a
--- Timeline of them, when it changes during the song.
+-- `tempo` is a Tempo, `meter` a Meter or TimeSignature, and `key` a Scale. Each
+-- may instead be a Timeline of them, when it changes during the song.
 Song = class 'Song' {
   __init = function(self, args)
     self.channels = args and args.channels or llx.List{}

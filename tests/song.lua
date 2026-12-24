@@ -293,6 +293,11 @@ describe('Song MIDI tempo, meter and key', function()
     expect(song.key).to.be_equal_to(args.key)
   end)
 
+  it('should accept a TimeSignature as the meter', function()
+    local song = round_trip{meter=TimeSignature{numerator=7, denominator=8}}
+    expect(song.meter).to.be_equal_to(meter_of(7, 8))
+  end)
+
   it('should keep changes', function()
     local args = {
       tempo=Timeline{{0, Tempo(120)}, {2.5, Tempo(133)}, {8, Tempo(60)}},
