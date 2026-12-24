@@ -38,6 +38,7 @@ local Quality = quality.Quality
 local quality_of_symbol = quality.quality_of_symbol
 local read_pitch_class = pitch.read_pitch_class
 local tointeger = llx.tointeger
+local transpose_simply = pitch.transpose_simply
 local range = llx.functional.range
 local Schema = llx.Schema
 local Table = llx.Table
@@ -101,6 +102,10 @@ Chord = class 'Chord' {
   __init = function(self, args)
     if type(args) == 'string' then args = parse_chord(args) end
     check_arguments{self=Chord, args=ChordArgs}
+    if args.pitches and #args.pitches == 0
+        or args.voicing and #args.voicing == 0 then
+      error('Chord: a chord needs at least one pitch', 2)
+    end
     if args.pitches then
       local pitches = List(args.pitches)
       table.sort(pitches)
@@ -217,7 +222,7 @@ Chord = class 'Chord' {
     local bass = voicing[1]
     if tointeger(octave_interval) > 0 then
       for i = 2, length do
-        while voicing[i] <= bass do
+        while voicing[i] < bass do
           voicing[i] = voicing[i] + octave_interval
         end
       end
@@ -231,8 +236,13 @@ Chord = class 'Chord' {
   -- @tparam PitchInterval|number interval An interval or a number of semitones
   -- @treturn Chord
   transpose = function(self, interval)
-    return Chord{root=self.root:transpose(interval), quality=self.quality,
-                 voicing=self.voicing}
+    local function build(root)
+      return Chord{root=root, quality=self.quality, voicing=self.voicing}
+    end
+    if isinstance(interval, Number) then
+      return transpose_simply(self.root, interval, build, Chord.get_pitches)
+    end
+    return build(self.root + interval)
   end,
 
   --- The chord symbol, such as "Cm7" or "C/E". parse_chord reads it.

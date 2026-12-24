@@ -31,6 +31,7 @@ local Quality = quality.Quality
 local range = llx.functional.range
 local Schema = llx.Schema
 local Table = llx.Table
+local transpose_simply = pitch.transpose_simply
 local tointeger = llx.tointeger
 
 local ScaleArgs = llx.Schema{
@@ -147,7 +148,11 @@ Scale = llx.class 'Scale' {
   -- @tparam PitchInterval|number interval An interval or a number of semitones
   -- @treturn Scale
   transpose = function(self, interval)
-    return Scale{tonic=self.tonic:transpose(interval), mode=self.mode}
+    local function build(tonic) return Scale{tonic=tonic, mode=self.mode} end
+    if isinstance(interval, Number) then
+      return transpose_simply(self.tonic, interval, build, Scale.get_pitches)
+    end
+    return build(self.tonic + interval)
   end,
 
   --- Whether every pitch of `other` belongs to the scale, in any octave.
