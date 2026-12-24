@@ -518,6 +518,9 @@ describe('Generated figures', function()
   end)
 end)
 
+-- Its generation example runs here, where z3 is.
+require 'musica.tests.readme'
+
 if llx.main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end
