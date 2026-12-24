@@ -28,8 +28,12 @@ local DEFAULT_VOLUME = 0.8
 local DEFAULT_LOWEST = tointeger(Pitch.c3)
 local DEFAULT_HIGHEST = tointeger(Pitch.c6)
 
--- The lengths, in beats, of notes and dotted notes down to a sixteenth.
-local NOTE_LENGTHS = {0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6}
+-- The lengths, in beats, of notes and dotted notes from a thirty-second up.
+local NOTE_LENGTHS = {0.125, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6}
+-- Those of triplets, for when the rules do not go with the others.
+local TRIPLET_LENGTHS = {1 / 6, 1 / 3, 2 / 3, 4 / 3}
+-- Shorter notes are only made when nothing else will do.
+local SHORTEST = 0.0625
 
 --- Returns a function that gives a whole number from low to high.
 -- Unlike math.random, it gives the same numbers on every Lua.
@@ -56,61 +60,175 @@ local function prefer_each(ctx, constraints)
   end
 end
 
-local function note_length_constraints(ctx)
-  local lengths = List{}
-  for _, length in ipairs(NOTE_LENGTHS) do
-    lengths:insert(math.floor(length * ctx:get_duration_precision() + 0.5))
-  end
+--- Calls make_constraint with each variable, and collects the results.
+local function for_each(variables, make_constraint)
   local constraints = List{}
-  for _, duration_var in ipairs(ctx:get_duration_vars()) do
-    local options = List{}
-    for _, length in ipairs(lengths) do
-      options:insert(duration_var:eq(ctx:int_val(length)))
-    end
-    constraints:insert(ctx:any(options))
+  for i, variable in ipairs(variables) do
+    constraints:insert(make_constraint(variable, i))
   end
   return constraints
 end
 
+local function units_of(ctx, length)
+  return math.floor(length * ctx:get_duration_precision() + 0.5)
+end
+
+--- The constraint that a duration is one of some lengths in beats.
+local function one_of(ctx, duration, ...)
+  local options = List{}
+  for _, lengths in ipairs{...} do
+    for _, length in ipairs(lengths) do
+      options:insert(duration:eq(ctx:int_val(units_of(ctx, length))))
+    end
+  end
+  return ctx:any(options)
+end
+
+--- Holds every note to a written length, if the rules allow it.
+-- @treturn boolean Whether they do
+local function prefer_written_lengths(ctx)
+  local durations = ctx:get_duration_vars()
+  local precision = ctx:get_duration_precision()
+  local unit = NOTE_LENGTHS[1]
+  while unit * precision % 1 ~= 0 do unit = unit * 2 end
+  -- As multiples of a unit, Z3 sees at once when they cannot reach a total.
+  -- Given only the lengths to choose from, it would try every combination.
+  local longest = NOTE_LENGTHS[#NOTE_LENGTHS]
+  local multiples = List{}
+  for i, duration in ipairs(durations) do
+    local multiple = ctx:get_z3_context():int_const('multiple_' .. i)
+    multiples:insert(duration:eq(ctx:int_val(unit * precision) * multiple))
+    multiples:insert(multiple:ge(ctx:int_val(1)))
+    multiples:insert(multiple:le(ctx:int_val(longest / unit)))
+  end
+  if #multiples == 0 or not ctx:prefer(ctx:all(multiples)) then
+    return false
+  end
+  prefer_each(ctx, for_each(durations, function(duration)
+    return one_of(ctx, duration, NOTE_LENGTHS)
+  end))
+  return true
+end
+
+--- Adds the first of some bounds that all of the durations can keep.
+local function prefer_first_bound(ctx, method, lengths)
+  for _, length in ipairs(lengths) do
+    if length * ctx:get_duration_precision() >= 1 then
+      local bound = ctx:int_val(units_of(ctx, length))
+      if ctx:prefer(ctx:all(for_each(ctx:get_duration_vars(),
+          function(duration) return duration[method](duration, bound) end)))
+      then return end
+    end
+  end
+end
+
+--- Gives notes the default length, or else one length, or else like lengths.
+local function prefer_even_lengths(ctx, is_written)
+  local durations = ctx:get_duration_vars()
+  if #durations == 0 then return end
+  local default = ctx:int_val(units_of(ctx, DEFAULT_DURATION))
+  local defaults = for_each(durations, function(duration)
+    return duration:eq(default)
+  end)
+  if ctx:prefer(ctx:all(defaults)) then return end
+  -- Only the notes whose own length the rules set may differ from it.
+  local open = List{}
+  for _, constraint in ipairs(defaults) do
+    if ctx:allows(constraint) then open:insert(constraint) end
+  end
+  if #open > 0 and ctx:prefer(ctx:all(open)) then return end
+
+  local equal = for_each(durations, function(duration)
+    return duration:eq(durations[1])
+  end)
+  if ctx:prefer(ctx:all(equal)) then
+    -- The length nearest to the default.
+    for _, length in ipairs{0.5, 2, 0.25, 0.75, 1.5, 0.125} do
+      if ctx:prefer(durations[1]:eq(ctx:int_val(units_of(ctx, length)))) then
+        return
+      end
+    end
+    return
+  end
+  prefer_first_bound(ctx, 'le', NOTE_LENGTHS)
+  prefer_first_bound(ctx, 'ge', {1, 0.75, 0.5, 0.375, 0.25, 0.125})
+  for i, constraint in ipairs(defaults) do
+    if not ctx:prefer(constraint) and not is_written then
+      ctx:prefer(one_of(ctx, durations[i], NOTE_LENGTHS, TRIPLET_LENGTHS))
+    end
+  end
+end
+
+--- Keeps pitches in the default range, unless the rules set one of their own:
+-- unless, that is, no melody can reach both of its ends.
+-- @treturn boolean Whether it did
+local function prefer_default_range(ctx)
+  local lowest = ctx:int_val(DEFAULT_LOWEST)
+  local highest = ctx:int_val(DEFAULT_HIGHEST)
+  local pitches = ctx:get_pitch_vars()
+  local function reaches(method, bound)
+    return ctx:allows(ctx:any(for_each(pitches, function(pitch)
+      return pitch[method](pitch, bound)
+    end)))
+  end
+  if not (reaches('le', lowest) and reaches('ge', highest)) then
+    return false
+  end
+  return ctx:prefer(ctx:all(for_each(pitches, function(pitch)
+    return ctx:all(List{pitch:ge(lowest), pitch:le(highest)})
+  end)))
+end
+
 --- Picks a pitch for each note at random, by halving the range it may have.
-local function prefer_random_pitches(ctx, random)
-  local pitch_vars = ctx:get_pitch_vars()
+local function prefer_random_pitches(ctx, random, low_limit, high_limit)
+  local pitches = ctx:get_pitch_vars()
+  local solver = ctx:get_solver()
   local order = {}
-  for i = 1, #pitch_vars do
+  for i = 1, #pitches do
     local j = random(1, i)
     order[i] = order[j]
     order[j] = i
   end
+  if solver:check() ~= 'sat' then return end
+  local model = solver:get_model()
   for _, i in ipairs(order) do
-    local low, high = DEFAULT_LOWEST, DEFAULT_HIGHEST
+    local pitch = pitches[i]
+    local low, high = low_limit, high_limit
     while low < high do
       local middle = random(low, high - 1)
       local upper = random(0, 1) == 1
       local value = ctx:int_val(middle)
-      local held = ctx:prefer(upper and pitch_vars[i]:gt(value)
-                              or not upper and pitch_vars[i]:le(value))
-      if upper == held then low = middle + 1 else high = middle end
+      local above, below = pitch:gt(value), pitch:le(value)
+      if (model:get_value(pitch) > middle) ~= upper then
+        -- The last solution is on the other side. Is there one on this side?
+        solver:push()
+        solver:add(upper and above or below)
+        if solver:check() == 'sat' then
+          model = solver:get_model()
+        else
+          upper = not upper
+        end
+        solver:pop()
+      end
+      solver:add(upper and above or below)
+      if upper then low = middle + 1 else high = middle end
     end
   end
 end
 
 --- Narrows the solver to defaults, as far as the rules allow.
-local function prefer_defaults(ctx, random)
-  local lengths, volumes, ranges = List{}, List{}, List{}
-  local precision = ctx:get_duration_precision()
-  local length = ctx:int_val(math.floor(DEFAULT_DURATION * precision + 0.5))
+local function prefer_defaults(ctx, random, is_written)
+  prefer_even_lengths(ctx, is_written)
   local volume = ctx:int_val(
     math.floor(DEFAULT_VOLUME * ctx:get_volume_precision() + 0.5))
-  for i, pitch_var in ipairs(ctx:get_pitch_vars()) do
-    lengths:insert(ctx:duration_at(i):eq(length))
-    volumes:insert(ctx:volume_at(i):eq(volume))
-    ranges:insert(pitch_var:ge(ctx:int_val(DEFAULT_LOWEST)))
-    ranges:insert(pitch_var:le(ctx:int_val(DEFAULT_HIGHEST)))
+  prefer_each(ctx, for_each(ctx:get_volume_vars(), function(variable)
+    return variable:eq(volume)
+  end))
+  local has_range = prefer_default_range(ctx)
+  if random then
+    prefer_random_pitches(ctx, random, has_range and DEFAULT_LOWEST or 0,
+                          has_range and DEFAULT_HIGHEST or 127)
   end
-  prefer_each(ctx, lengths)
-  prefer_each(ctx, volumes)
-  prefer_each(ctx, ranges)
-  if random then prefer_random_pitches(ctx, random) end
 end
 
 --- Generator for musical figures via constraint solving.
@@ -176,16 +294,26 @@ Generator = class 'Generator' {
     local ctx = self:_setup_context()
     local solver = ctx:get_solver()
     local random = self.seed and random_source(self.seed)
-    -- Written note lengths, unless the rules rule them out. Holding to them
-    -- keeps generate_all from trying every thousandth of a beat.
+    local is_written = false
     if solver:check() == 'sat' then
-      prefer_each(ctx, note_length_constraints(ctx))
+      for _, rule in ipairs(self.rules) do
+        local preference = rule.enabled and rule:preference(ctx)
+        if preference then ctx:prefer(preference) end
+      end
+      -- Holding to written lengths also keeps generate_all from trying every
+      -- thousandth of a beat.
+      is_written = prefer_written_lengths(ctx)
+      if not is_written then
+        local shortest = ctx:int_val(math.max(units_of(ctx, SHORTEST), 1))
+        prefer_each(ctx, for_each(ctx:get_duration_vars(),
+          function(duration) return duration:ge(shortest) end))
+      end
     end
     return function()
       if solver:check() ~= 'sat' then return nil end
       -- What is added here applies to this solution only.
       solver:push()
-      prefer_defaults(ctx, random)
+      prefer_defaults(ctx, random, is_written)
       solver:check()
       local model = solver:get_model()
       local figure = ctx:build_figure(model)
