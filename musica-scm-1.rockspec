@@ -27,8 +27,8 @@ as well as procedural music generation using constraint solving.
 
 dependencies = {
    "lua >= 5.1, < 5.6",
-   "llx >= 3.0",
-   "lua-midi >= 1.1",
+   "llx >= 4.0",
+   "lua-midi >= 1.3",
    -- NOTE: `lua-z3` is an OPTIONAL dependency, required only by the
    -- `musica.generation` submodule (Z3 constraint solving). It is not listed
    -- here because (a) the core library must install and load without it, and

@@ -25,8 +25,8 @@ local chord = musica.Chord(pitch, musica.Quality.MAJOR)
 ## Dependencies
 
 - [Lua](https://www.lua.org/) 5.1 through 5.5, or [LuaJIT](https://luajit.org/) 2.x
-- [llx](https://github.com/alexames/llx) >= 3.0 -- Lua extensions library
-- [lua-midi](https://github.com/alexames/lua-midi) >= 1.1 -- MIDI file I/O
+- [llx](https://github.com/alexames/llx) >= 4.0 -- Lua extensions library
+- [lua-midi](https://github.com/alexames/lua-midi) >= 1.3 -- MIDI file I/O
 - [lua-z3](https://github.com/alexames/lua-z3) -- Z3 constraint solver bindings (for generation)
 
 `musica-scm-1.rockspec` declares Lua 5.1 through 5.5;

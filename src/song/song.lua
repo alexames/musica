@@ -172,7 +172,7 @@ Song = class 'Song' {
         midi_track.events:insert(event)
       end
       midi_track.events:insert(
-          midi.event.EndOfTrackEvent(0, 0x0F, {}))
+          midi.event.EndOfTrackEvent(0, {}))
     end
     return midi_file
   end,
