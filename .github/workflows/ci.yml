@@ -94,9 +94,12 @@ jobs:
           sudo apt-get install --quiet --yes lua5.4 liblua5.4-dev libz3-dev
           mkdir "$RUNNER_TEMP/z3"
           cd "$RUNNER_TEMP/z3"
-          git clone --quiet --depth 1 https://github.com/alexames/lua-z3.git
+          for name in lua-z3 luawrapper; do
+            git clone --quiet --depth 1 "https://github.com/alexames/$name.git"
+          done
           g++ -std=c++20 -O1 -shared -fPIC -o z3_native.so \
-            -I lua-z3/Source/z3/Include -I /usr/include/lua5.4 \
+            -I lua-z3/Source/z3/Include -I luawrapper/include \
+            -I /usr/include/lua5.4 \
             lua-z3/Source/z3/*.cpp -lz3
           cp lua-z3/rock/z3.lua .
 
