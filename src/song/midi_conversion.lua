@@ -353,6 +353,9 @@ function add_midi_file_to_song(song, midi_file)
   local programs = {}
   -- The notes sounding, oldest first, by track, MIDI channel and number.
   local sounding = {}
+  -- While recovering from a missing end: how many notes a new one ended, and
+  -- when.
+  local cut = {}
   local tempo, meter, key =
     timeline_of(nil), timeline_of(nil), timeline_of(nil)
 
@@ -388,6 +391,7 @@ function add_midi_file_to_song(song, midi_file)
         if missing_after and position > missing_after then
           -- Ends are missing, so pairing them in order would go wrong from the
           -- first gap on. The new note ends the ones before it.
+          cut[note_key] = {tick = entry.tick, count = #notes}
           for i = #notes, 1, -1 do table.remove(notes).finish = time end
         end
         local note = {
@@ -399,6 +403,11 @@ function add_midi_file_to_song(song, midi_file)
         }
         table.insert(part_of(entry.track, event.channel).notes, note)
         table.insert(notes, note)
+      elseif cut[note_key] and cut[note_key].tick == entry.tick
+          and cut[note_key].count > 0 then
+        -- In legato playing an end can follow the next note's beginning. It is
+        -- for the note that has been ended, not for the new one.
+        cut[note_key].count = cut[note_key].count - 1
       elseif notes[1] then
         -- Two notes of one pitch end in the order they began.
         table.remove(notes, 1).finish = time
