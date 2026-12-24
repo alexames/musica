@@ -10,6 +10,7 @@ local llx = require 'llx'
 local compat = require 'llx.compat'
 local context_module = require 'musica.generation.context'
 local pitch_module = require 'musica.pitch'
+local rule_module = require 'musica.generation.rule'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
@@ -21,6 +22,7 @@ local decorated = llx.decorator.decorated
 
 local GenerationContext = context_module.GenerationContext
 local Pitch = pitch_module.Pitch
+local TOLERANCE = rule_module.TOLERANCE
 
 -- The values given to notes when the rules leave them open.
 local DEFAULT_DURATION = 1
@@ -73,12 +75,20 @@ local function units_of(ctx, length)
   return math.floor(length * ctx:get_duration_precision() + 0.5)
 end
 
+--- Whether the precision can express a length.
+local function has_length(ctx, length)
+  local actual = units_of(ctx, length) / ctx:get_duration_precision()
+  return math.abs(actual - length) <= TOLERANCE
+end
+
 --- The constraint that a duration is one of some lengths in beats.
 local function one_of(ctx, duration, ...)
   local options = List{}
   for _, lengths in ipairs{...} do
     for _, length in ipairs(lengths) do
-      options:insert(duration:eq(ctx:int_val(units_of(ctx, length))))
+      if has_length(ctx, length) then
+        options:insert(duration:eq(ctx:int_val(units_of(ctx, length))))
+      end
     end
   end
   return ctx:any(options)
@@ -97,19 +107,25 @@ end
 
 --- Holds the notes to multiples of the shortest written length that the
 -- precision has, and few notes to written lengths, as far as the rules allow.
+-- @return Whether every note is held to a multiple
 local function prefer_written_lengths(ctx)
   local durations = ctx:get_duration_vars()
   local unit = NOTE_LENGTHS[1]
   while unit * ctx:get_duration_precision() % 1 ~= 0 do unit = unit * 2 end
-  prefer_each(ctx, for_each(durations, function(duration, i)
+  local multiples = for_each(durations, function(duration, i)
     return multiple_of(ctx, duration, unit, 'multiple_' .. i)
-  end))
+  end)
+  if not ctx:prefer(ctx:all(multiples)) then
+    for _, multiple in ipairs(multiples) do ctx:prefer(multiple) end
+    return false
+  end
   -- With more notes this could take Z3 minutes to rule out.
   if #durations > 0 and #durations <= 8 then
     ctx:prefer(ctx:all(for_each(durations, function(duration)
       return one_of(ctx, duration, NOTE_LENGTHS)
     end)))
   end
+  return true
 end
 
 --- Adds the first of some bounds that all of the durations can keep.
@@ -135,7 +151,9 @@ local function settle_lengths(ctx)
   local is_written = {}
   for _, lengths in ipairs{NOTE_LENGTHS, TRIPLET_LENGTHS} do
     for _, length in ipairs(lengths) do
-      is_written[units_of(ctx, length)] = true
+      if has_length(ctx, length) then
+        is_written[units_of(ctx, length)] = true
+      end
     end
   end
   for _, duration in ipairs(ctx:get_duration_vars()) do
@@ -149,20 +167,23 @@ local function settle_lengths(ctx)
   end
 end
 
---- Gives notes the default length, or else one length, or else like lengths.
-local function prefer_even_lengths(ctx)
-  local durations = ctx:get_duration_vars()
-  if #durations == 0 then return end
+local function default_lengths(ctx)
   local default = ctx:int_val(units_of(ctx, DEFAULT_DURATION))
-  local defaults = for_each(durations, function(duration)
+  return for_each(ctx:get_duration_vars(), function(duration)
     return duration:eq(default)
   end)
+end
+
+--- Gives notes the default length, or else one length, or else like lengths.
+-- @param open The constraints that give the default to each note whose length
+-- the rules leave open
+-- @param is_regular Whether every length is a multiple of a written one
+local function prefer_even_lengths(ctx, open, is_regular)
+  local durations = ctx:get_duration_vars()
+  if #durations == 0 then return end
+  local defaults = default_lengths(ctx)
   if ctx:prefer(ctx:all(defaults)) then return end
   -- Only the notes whose own length the rules set may differ from it.
-  local open = List{}
-  for _, constraint in ipairs(defaults) do
-    if ctx:allows(constraint) then open:insert(constraint) end
-  end
   if #open > 0 and ctx:prefer(ctx:all(open)) then return end
 
   local equal = for_each(durations, function(duration)
@@ -183,7 +204,8 @@ local function prefer_even_lengths(ctx)
   local highest = prefer_first_bound(ctx, 'le', bounds, 1, #bounds, 1)
   prefer_first_bound(ctx, 'ge', bounds, highest or #bounds, 1, -1)
   for _, constraint in ipairs(defaults) do ctx:prefer(constraint) end
-  for _, unit in ipairs{1, 0.5, 0.25} do
+  -- Z3 would take long to find that one irregular length rules these out.
+  for _, unit in ipairs(is_regular and {1, 0.5, 0.25} or {}) do
     if ctx:prefer(ctx:all(for_each(durations, function(duration, i)
           return multiple_of(ctx, duration, unit, 'coarse_' .. unit .. i)
         end))) then break end
@@ -249,8 +271,8 @@ local function prefer_random_pitches(ctx, random, low_limit, high_limit)
 end
 
 --- Narrows the solver to defaults, as far as the rules allow.
-local function prefer_defaults(ctx, random)
-  prefer_even_lengths(ctx)
+local function prefer_defaults(ctx, random, open_lengths, is_regular)
+  prefer_even_lengths(ctx, open_lengths, is_regular)
   local volume = ctx:int_val(
     math.floor(DEFAULT_VOLUME * ctx:get_volume_precision() + 0.5))
   prefer_each(ctx, for_each(ctx:get_volume_vars(), function(variable)
@@ -326,10 +348,16 @@ Generator = class 'Generator' {
     local ctx = self:_setup_context()
     local solver = ctx:get_solver()
     local random = self.seed and random_source(self.seed)
+    local open_lengths = List{}
+    local is_regular = false
     if solver:check() == 'sat' then
       for _, rule in ipairs(self.rules) do
         local preference = rule.enabled and rule:preference(ctx)
         if preference then ctx:prefer(preference) end
+      end
+      -- Before any preference takes the default away from a note.
+      for _, constraint in ipairs(default_lengths(ctx)) do
+        if ctx:allows(constraint) then open_lengths:insert(constraint) end
       end
       -- First the notes that can be longer than this, since a length that the
       -- rules set may not be a multiple of a written one.
@@ -338,13 +366,13 @@ Generator = class 'Generator' {
         function(duration) return duration:ge(shortest) end))
       -- Holding to written lengths also keeps generate_all from trying every
       -- thousandth of a beat.
-      prefer_written_lengths(ctx)
+      is_regular = prefer_written_lengths(ctx)
     end
     return function()
       if solver:check() ~= 'sat' then return nil end
       -- What is added here applies to this solution only.
       solver:push()
-      prefer_defaults(ctx, random)
+      prefer_defaults(ctx, random, open_lengths, is_regular)
       solver:check()
       local model = solver:get_model()
       local figure = ctx:build_figure(model)
