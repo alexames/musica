@@ -242,6 +242,40 @@ describe('Song MIDI import', function()
     expect(table.concat(found, ', ')).to.be_equal_to('0 1, 1 1, 4 1, 100 1')
   end)
 
+  it('should recover only from the first missing end on', function()
+    local function lengths(...)
+      local found = {}
+      for i, note in ipairs(notes_of(
+          Song{midi_file=file_of{...}}.channels[1])) do
+        found[i] = string.format('%.0f %.0f', note.time, note.duration)
+      end
+      return table.concat(found, ', ')
+    end
+    expect(lengths({0, on(0, 60)}, {480, on(0, 60)}, {960, off(0, 60)},
+                   {1440, off(0, 60)}, {4800, on(0, 60)}, {5280, on(0, 62)},
+                   {5760, off(0, 62)}))
+      .to.be_equal_to('0 2, 1 2, 10 2, 11 1')
+    -- An end with no begin does not make up for a missing one.
+    expect(lengths({0, off(0, 60)}, {480, on(0, 60)}, {1920, on(0, 60)},
+                   {2400, off(0, 60)}))
+      .to.be_equal_to('1 3, 4 1')
+  end)
+
+  it('should fit parts by instrument when turns do not', function()
+    local song = Song()
+    local function add(program, time)
+      local channel = channel_module.Channel(midi.instrument[program])
+      channel.figure_instances:insert(FigureInstance(time, Figure{duration=4,
+        notes={Note{pitch=60, time=0, duration=4, volume=0.8}}}))
+      song.channels:insert(channel)
+    end
+    for i = 1, 15 do add(i, 0) end
+    add(2, 8)
+    add(1, 0)
+    expect(#Song{midi_file=song:__tomidifile()}.channels)
+      .to.be_equal_to(17)
+  end)
+
   it('should end a note at a velocity of 0', function()
     local song = Song{midi_file=file_of{
       {0, on(0, 60)}, {480, midi.event.NoteBeginEvent(0, 0, 60, 0)},
