@@ -146,6 +146,7 @@ end
 --   indices: list of scale degree integers
 --   rhythm: Rhythm object or list of {time, duration} tables
 --   volume: number or list of numbers (0.0-1.0), default 1.0
+--   note_duration: overrides durations from rhythm, as in stamper()
 --   mode: "sequential" (default), "simultaneous", "cycle"
 --   duration: figure duration (default: end of last note)
 -- @treturn Figure
@@ -160,6 +161,7 @@ function scale_stamper(args)
     pitches=pitches,
     rhythm=args.rhythm,
     volume=args.volume,
+    note_duration=args.note_duration,
     mode=args.mode,
     duration=args.duration,
   }
