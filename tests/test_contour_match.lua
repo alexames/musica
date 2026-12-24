@@ -44,8 +44,10 @@ describe('Contour.score', function()
   end)
 
   it('arc fits a rise-then-fall and penalizes a zigzag', function()
-    expect(contour.arc{from = 0, peak = 2, to = 0}:score(arc_melody)).to.be_equal_to(0)
-    expect(contour.arc{from = 0, peak = 1, to = 0}:score(zigzag_melody)).to.be_greater_than(0)
+    expect(contour.arc{from = 0, peak = 2, to = 0}:score(arc_melody))
+      .to.be_equal_to(0)
+    expect(contour.arc{from = 0, peak = 1, to = 0}:score(zigzag_melody))
+      .to.be_greater_than(0)
   end)
 
   it('pedal fits a repeated note and rejects movement', function()
@@ -63,14 +65,18 @@ describe('Contour.score', function()
     local frame = contour.ContourFrame{scale = scale}
     local leaps = melody(Pitch.c4, Pitch.e4, Pitch.g4)   -- thirds, not steps
     local steps = melody(Pitch.c4, Pitch.d4, Pitch.e4)   -- conjunct
-    expect(contour.stepwise_walk{from = 0, to = 2}:score(leaps, frame)).to.be_greater_than(0)
-    expect(contour.stepwise_walk{from = 0, to = 2}:score(steps, frame)).to.be_equal_to(0)
+    expect(contour.stepwise_walk{from = 0, to = 2}:score(leaps, frame))
+      .to.be_greater_than(0)
+    expect(contour.stepwise_walk{from = 0, to = 2}:score(steps, frame))
+      .to.be_equal_to(0)
   end)
 
   it('free_scale_indices matches relative shape, ignoring the scale', function()
-    local fsi = contour.free_scale_indices{indices = {0, 2, 1}}  -- low, high, mid
+    -- low, high, mid
+    local fsi = contour.free_scale_indices{indices = {0, 2, 1}}
     expect(fsi:score(melody(Pitch.c4, Pitch.g4, Pitch.e4))).to.be_equal_to(0)
-    expect(fsi:score(melody(Pitch.c4, Pitch.d4, Pitch.e4))).to.be_greater_than(0)
+    expect(fsi:score(melody(Pitch.c4, Pitch.d4, Pitch.e4)))
+      .to.be_greater_than(0)
   end)
 end)
 
@@ -96,7 +102,8 @@ describe('ContourSequence.score', function()
     expect(phrase:score(melody_up_down, frames)).to.be_equal_to(0)
   end)
 
-  it('rejects a melody whose length does not match the declared segments', function()
+  it('rejects a melody whose length does not match the declared'
+    .. ' segments', function()
     local phrase = contour.ascend_to{to = 2} .. contour.descend_to{to = 0}
     local frames = {
       contour.ContourFrame{scale = scale, length = 3},

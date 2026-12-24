@@ -67,7 +67,8 @@ ContourSequence = class 'ContourSequence' : extends(Contour) {
   -- @treturn number
   score = function(self, melody, frames)
     if not self:_is_frame_list(frames) then
-      error('ContourSequence:score needs an array of frames (one per contour)', 2)
+      error('ContourSequence:score needs an array of frames'
+        .. ' (one per contour)', 2)
     end
     -- Each segment's length must be declared, and they must account for exactly
     -- the whole melody -- otherwise the split is ambiguous and a short melody

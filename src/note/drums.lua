@@ -21,7 +21,8 @@ local Rhythm = rhythm_module.Rhythm
 
 --- Build a single-layer Figure from a pitch, rhythm, and volume.
 -- When note_duration is provided and rhythm is a Rhythm, the Rhythm durations
--- are treated as inter-onset intervals and note_duration sets the actual length.
+-- are treated as inter-onset intervals and note_duration sets the actual
+-- length.
 local function build_layer(layer, fig_duration)
   local pitch = layer.pitch
   local volume = layer.volume or 1.0
@@ -44,7 +45,8 @@ local function build_layer(layer, fig_duration)
       notes:insert(Note{pitch=pitch, time=t, duration=d, volume=volume})
     end
   else
-    error('drum_pattern: layer rhythm must be a Rhythm or list of {time, duration}', 3)
+    error('drum_pattern: layer rhythm must be a Rhythm'
+      .. ' or list of {time, duration}', 3)
   end
 
   return Figure{duration=fig_duration, notes=notes}
