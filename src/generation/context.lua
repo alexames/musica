@@ -29,18 +29,18 @@ local Note = note_module.Note
 local Pitch = pitch_module.Pitch
 local TOLERANCE = rule_module.TOLERANCE
 
---- Converts a real value to a whole number of units.
-local function quantize(value, precision, bound)
-  local nearest = math.floor(value * precision + 0.5)
-  if math.abs(nearest / precision - value) <= TOLERANCE then
-    return nearest
-  elseif bound == 'min' then
-    return math.ceil(value * precision)
-  elseif bound == 'max' then
-    return math.floor(value * precision)
-  end
+local function raise_unreachable(value, precision)
   error(compat.format('Generation: a precision of %s cannot express %s',
     precision, value), 0)
+end
+
+--- Converts a real value to a whole number of units.
+local function quantize(value, precision)
+  local nearest = math.floor(value * precision + 0.5)
+  if math.abs(nearest / precision - value) > TOLERANCE then
+    raise_unreachable(value, precision)
+  end
+  return nearest
 end
 
 --- Generation context for Z3 constraint solving.
@@ -217,21 +217,26 @@ GenerationContext = class 'GenerationContext' {
     return self.z3_ctx:bool_val(false)
   end,
 
+  --- Whether a solution remains with a constraint, which is not added.
+  -- @tparam GenerationContext self
+  -- @tparam z3.expr constraint
+  -- @treturn boolean
+  allows = function(self, constraint)
+    self.solver:push()
+    self.solver:add(constraint)
+    local result = self.solver:check() == 'sat'
+    self.solver:pop()
+    return result
+  end,
+
   --- Adds a constraint only if a solution remains with it.
   -- @tparam GenerationContext self
   -- @tparam z3.expr constraint
   -- @treturn boolean true if it was added
   prefer = function(self, constraint)
-    self.solver:push()
-    self.solver:add(constraint)
-    if self.solver:check() == 'sat' then
-      -- Added again below the push, so that push and pop stay in step.
-      self.solver:pop()
-      self.solver:add(constraint)
-      return true
-    end
-    self.solver:pop()
-    return false
+    local is_allowed = self:allows(constraint)
+    if is_allowed then self.solver:add(constraint) end
+    return is_allowed
   end,
 
   --- Converts a Pitch to a Z3 integer value.
@@ -269,25 +274,33 @@ GenerationContext = class 'GenerationContext' {
   --- Converts a real duration to a Z3 integer value.
   -- @tparam GenerationContext self
   -- @tparam number duration The real duration
-  -- @tparam[opt] string bound 'min' or 'max' for a limit, which may move
-  -- inward when the precision cannot express it
   -- @treturn z3.expr Z3 integer literal
-  duration_to_z3 = function(self, duration, bound)
+  duration_to_z3 = function(self, duration)
     return self.z3_ctx:int_val(
-      quantize(duration, self.duration_precision, bound))
+      quantize(duration, self.duration_precision))
   end,
 
-  --- The whole numbers of units that a sum of durations may be to count as
-  -- `total`. Durations are rounded to units, so a sum of them can be a unit
-  -- away: three notes of 0.333 make up a beat.
+  --- The constraint that a value counts as being from `low` to `high`.
+  -- It allows for the rounding to whole units just as Rule:validate does.
   -- @tparam GenerationContext self
-  -- @tparam number total The real total
-  -- @treturn z3.expr The lowest
-  -- @treturn z3.expr The highest
-  total_duration_to_z3 = function(self, total)
-    local precision = self.duration_precision
-    return self.z3_ctx:int_val(math.ceil((total - TOLERANCE) * precision)),
-      self.z3_ctx:int_val(math.floor((total + TOLERANCE) * precision))
+  -- @tparam z3.expr expression A number of units
+  -- @tparam[opt] number low
+  -- @tparam[opt] number high The same as `low` for a single value, which raises
+  -- when the precision cannot express it
+  -- @tparam number precision Units to 1
+  -- @tparam[opt] number tolerance
+  -- @treturn z3.expr|nil
+  between = function(self, expression, low, high, precision, tolerance)
+    tolerance = tolerance or TOLERANCE
+    local constraints = List{}
+    local lowest = low and math.ceil((low - tolerance) * precision)
+    local highest = high and math.floor((high + tolerance) * precision)
+    if low and low == high and lowest > highest then
+      raise_unreachable(low, precision)
+    end
+    if low then constraints:insert(expression:ge(self:int_val(lowest))) end
+    if high then constraints:insert(expression:le(self:int_val(highest))) end
+    return self:all(constraints)
   end,
 
   --- Converts a volume Z3 value to a real number.
@@ -301,11 +314,10 @@ GenerationContext = class 'GenerationContext' {
   --- Converts a real volume to a Z3 integer value.
   -- @tparam GenerationContext self
   -- @tparam number volume The real volume (0.0-1.0)
-  -- @tparam[opt] string bound As for duration_to_z3
   -- @treturn z3.expr Z3 integer literal
-  volume_to_z3 = function(self, volume, bound)
+  volume_to_z3 = function(self, volume)
     return self.z3_ctx:int_val(
-      quantize(volume, self.volume_precision, bound))
+      quantize(volume, self.volume_precision))
   end,
 
   --- Builds a Figure from the current Z3 model.

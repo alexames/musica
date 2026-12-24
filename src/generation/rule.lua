@@ -13,8 +13,13 @@ local _ENV, _M = llx.environment.create_module_environment()
 local class = llx.class
 
 --- How far a duration or volume may be from what a rule asks for. Z3 works in
--- whole units, a thousandth by default, so it cannot meet 1/3 exactly.
-TOLERANCE = 0.0010001
+-- whole units, a thousandth by default, so it cannot meet 1/3 exactly. This is
+-- half a unit, and a little for rounding.
+TOLERANCE = 0.0005001
+
+--- How far a sum of durations may be from what a rule asks for: three notes of
+-- 0.333 make up a beat.
+TOTAL_TOLERANCE = 0.0010001
 
 --- Abstract base class for musical rules.
 -- Rules have two primary functions:
@@ -53,6 +58,15 @@ Rule = class 'Rule' {
   -- Return ctx:never() if none can.
   to_z3 = function(self, ctx)
     error('Rule:to_z3 must be overridden in subclass')
+  end,
+
+  --- Constraints that a Generator tries to meet as well.
+  -- For a rule that allows some leeway, these ask for the exact value.
+  -- @tparam Rule self
+  -- @tparam GenerationContext ctx
+  -- @treturn expr|nil
+  preference = function(self, ctx)
+    return nil
   end,
 
   __tostring = function(self)

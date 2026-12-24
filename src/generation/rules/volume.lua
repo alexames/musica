@@ -21,8 +21,8 @@ VolumeRangeRule = class 'VolumeRangeRule' : extends(Rule) {
   --- Creates a new VolumeRangeRule.
   -- @tparam VolumeRangeRule self
   -- @tparam table args Configuration table
-  -- @tparam number args.min_volume Minimum allowed volume (0.0-1.0)
-  -- @tparam number args.max_volume Maximum allowed volume (0.0-1.0)
+  -- @tparam[opt] number args.min_volume Minimum allowed volume (0.0-1.0)
+  -- @tparam[opt] number args.max_volume Maximum allowed volume (0.0-1.0)
   -- @tparam[opt='volume_range'] string args.name Rule name
   __init = function(self, args)
     Rule.__init(self, {
@@ -40,11 +40,11 @@ VolumeRangeRule = class 'VolumeRangeRule' : extends(Rule) {
   -- @treturn string|nil error message if validation fails
   validate = function(self, figure)
     for i, note in ipairs(figure.notes) do
-      if note.volume < self.min_volume - TOLERANCE then
+      if self.min_volume and note.volume < self.min_volume - TOLERANCE then
         return false, compat.format('Note %d volume %.3f below minimum %.3f',
           i, note.volume, self.min_volume)
       end
-      if note.volume > self.max_volume + TOLERANCE then
+      if self.max_volume and note.volume > self.max_volume + TOLERANCE then
         return false, compat.format('Note %d volume %.3f above maximum %.3f',
           i, note.volume, self.max_volume)
       end
@@ -58,19 +58,16 @@ VolumeRangeRule = class 'VolumeRangeRule' : extends(Rule) {
   -- @treturn z3.expr Z3 constraint expression
   to_z3 = function(self, ctx)
     local constraints = List{}
-    local min_z3 = ctx:volume_to_z3(self.min_volume, 'min')
-    local max_z3 = ctx:volume_to_z3(self.max_volume, 'max')
-
     for i, volume_var in ipairs(ctx:get_volume_vars()) do
-      constraints:insert(volume_var:ge(min_z3))
-      constraints:insert(volume_var:le(max_z3))
+      constraints:insert(ctx:between(volume_var, self.min_volume,
+        self.max_volume, ctx:get_volume_precision()))
     end
 
     return ctx:all(constraints)
   end,
 
   __tostring = function(self)
-    return compat.format('VolumeRangeRule{min=%.3f, max=%.3f}',
+    return compat.format('VolumeRangeRule{min=%s, max=%s}',
       self.min_volume, self.max_volume)
   end,
 }
@@ -121,8 +118,8 @@ FixedVolumeRule = class 'FixedVolumeRule' : extends(Rule) {
     if not volume_var then
       return ctx:never()
     end
-    local volume_z3 = ctx:volume_to_z3(self.volume)
-    return volume_var:eq(volume_z3)
+    return ctx:between(volume_var, self.volume, self.volume,
+      ctx:get_volume_precision())
   end,
 
   __tostring = function(self)

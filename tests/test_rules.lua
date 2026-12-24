@@ -663,8 +663,8 @@ describe('Every rule', function()
   -- A few pitches, durations and volumes, so that figures often come close to
   -- the edge of a rule.
   local pitches = {58, 60, 61, 62, 62, 64, 66, 67}
-  local durations = {0.25, 0.333, 0.5, 1}
-  local volumes = {0.2, 0.5, 0.667, 0.8}
+  local durations = {0.25, 0.333, 0.5, 1, 0.249, 0.501, 0.5}
+  local volumes = {0.2, 0.5, 0.667, 0.8, 0.499, 0.501, 0.5}
 
   local function rising() return AscendingPitchRule{} end
   local rules = {
@@ -702,6 +702,15 @@ describe('Every rule', function()
     NotRule{rule = AnyOfRule{}},
     NotRule{rule = AscendingPitchRule{enabled = false}},
     NotRule{rule = generation.FixedVolumeRule{index = 3, volume = 0.5}},
+    NotRule{rule = generation.VolumeRangeRule{
+      min_volume = 0.5, max_volume = 1}},
+    NotRule{rule = generation.DurationRangeRule{
+      min_duration = 0.25, max_duration = 0.5}},
+    NotRule{rule = generation.FixedDurationRule{index = 1, duration = 0.5}},
+    NotRule{rule = generation.TotalDurationRule{exact_total = 1}},
+    NotRule{rule = generation.TotalDurationRule{min_total = 1}},
+    generation.DurationRangeRule{min_duration = 0.5},
+    generation.VolumeRangeRule{max_volume = 0.5},
     contour.ascend_to{to = 4}:to_rule(),
     contour.descend_to{to = 0}:to_rule{anchor = 4},
     contour.stepwise_walk{direction = Up}:to_rule{scale = d_major},

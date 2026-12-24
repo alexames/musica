@@ -14,6 +14,7 @@ local List = llx.List
 
 local Rule = rule_module.Rule
 local TOLERANCE = rule_module.TOLERANCE
+local TOTAL_TOLERANCE = rule_module.TOTAL_TOLERANCE
 
 --- Rule constraining durations to a specific range.
 -- @type DurationRangeRule
@@ -21,8 +22,8 @@ DurationRangeRule = class 'DurationRangeRule' : extends(Rule) {
   --- Creates a new DurationRangeRule.
   -- @tparam DurationRangeRule self
   -- @tparam table args Configuration table
-  -- @tparam number args.min_duration Minimum allowed duration
-  -- @tparam number args.max_duration Maximum allowed duration
+  -- @tparam[opt] number args.min_duration Minimum allowed duration
+  -- @tparam[opt] number args.max_duration Maximum allowed duration
   -- @tparam[opt='duration_range'] string args.name Rule name
   __init = function(self, args)
     Rule.__init(self, {
@@ -40,11 +41,13 @@ DurationRangeRule = class 'DurationRangeRule' : extends(Rule) {
   -- @treturn string|nil error message if validation fails
   validate = function(self, figure)
     for i, note in ipairs(figure.notes) do
-      if note.duration < self.min_duration - TOLERANCE then
+      if self.min_duration
+          and note.duration < self.min_duration - TOLERANCE then
         return false, compat.format('Note %d duration %.3f below minimum %.3f',
           i, note.duration, self.min_duration)
       end
-      if note.duration > self.max_duration + TOLERANCE then
+      if self.max_duration
+          and note.duration > self.max_duration + TOLERANCE then
         return false, compat.format('Note %d duration %.3f above maximum %.3f',
           i, note.duration, self.max_duration)
       end
@@ -58,19 +61,16 @@ DurationRangeRule = class 'DurationRangeRule' : extends(Rule) {
   -- @treturn z3.expr Z3 constraint expression
   to_z3 = function(self, ctx)
     local constraints = List{}
-    local min_z3 = ctx:duration_to_z3(self.min_duration, 'min')
-    local max_z3 = ctx:duration_to_z3(self.max_duration, 'max')
-
     for i, duration_var in ipairs(ctx:get_duration_vars()) do
-      constraints:insert(duration_var:ge(min_z3))
-      constraints:insert(duration_var:le(max_z3))
+      constraints:insert(ctx:between(duration_var, self.min_duration,
+        self.max_duration, ctx:get_duration_precision()))
     end
 
     return ctx:all(constraints)
   end,
 
   __tostring = function(self)
-    return compat.format('DurationRangeRule{min=%.3f, max=%.3f}',
+    return compat.format('DurationRangeRule{min=%s, max=%s}',
       self.min_duration, self.max_duration)
   end,
 }
@@ -108,16 +108,16 @@ TotalDurationRule = class 'TotalDurationRule' : extends(Rule) {
     end
 
     if self.exact_total then
-      if math.abs(total - self.exact_total) > TOLERANCE then
+      if math.abs(total - self.exact_total) > TOTAL_TOLERANCE then
         return false, compat.format('Total duration %.3f != exact %.3f',
           total, self.exact_total)
       end
     else
-      if self.min_total and total < self.min_total - TOLERANCE then
+      if self.min_total and total < self.min_total - TOTAL_TOLERANCE then
         return false, compat.format('Total duration %.3f below minimum %.3f',
           total, self.min_total)
       end
-      if self.max_total and total > self.max_total + TOLERANCE then
+      if self.max_total and total > self.max_total + TOTAL_TOLERANCE then
         return false, compat.format('Total duration %.3f above maximum %.3f',
           total, self.max_total)
       end
@@ -130,33 +130,25 @@ TotalDurationRule = class 'TotalDurationRule' : extends(Rule) {
   -- @tparam GenerationContext ctx The generation context
   -- @treturn z3.expr Z3 constraint expression
   to_z3 = function(self, ctx)
-    local duration_vars = ctx:get_duration_vars()
+    return ctx:between(self:_sum(ctx), self.exact_total or self.min_total,
+      self.exact_total or self.max_total, ctx:get_duration_precision(),
+      TOTAL_TOLERANCE)
+  end,
 
-    -- Sum all duration variables
+  _sum = function(self, ctx)
     local sum = ctx:int_val(0)
-    for i = 1, #duration_vars do
-      sum = sum + duration_vars[i]
+    for _, duration_var in ipairs(ctx:get_duration_vars()) do
+      sum = sum + duration_var
     end
+    return sum
+  end,
 
-    local constraints = List{}
-
-    if self.exact_total then
-      ctx:duration_to_z3(self.exact_total)  -- raises if out of reach
-      local lowest, highest = ctx:total_duration_to_z3(self.exact_total)
-      constraints:insert(sum:ge(lowest))
-      constraints:insert(sum:le(highest))
-    else
-      if self.min_total then
-        local lowest = ctx:total_duration_to_z3(self.min_total)
-        constraints:insert(sum:ge(lowest))
-      end
-      if self.max_total then
-        local _, highest = ctx:total_duration_to_z3(self.max_total)
-        constraints:insert(sum:le(highest))
-      end
-    end
-
-    return ctx:all(constraints)
+  --- Asks for the total itself, which rounded durations may just miss.
+  preference = function(self, ctx)
+    if not self.exact_total then return nil end
+    local total =
+      math.floor(self.exact_total * ctx:get_duration_precision() + 0.5)
+    return self:_sum(ctx):eq(ctx:int_val(total))
   end,
 
   __tostring = function(self)
@@ -215,8 +207,8 @@ FixedDurationRule = class 'FixedDurationRule' : extends(Rule) {
     if not duration_var then
       return ctx:never()
     end
-    local duration_z3 = ctx:duration_to_z3(self.duration)
-    return duration_var:eq(duration_z3)
+    return ctx:between(duration_var, self.duration, self.duration,
+      ctx:get_duration_precision())
   end,
 
   __tostring = function(self)

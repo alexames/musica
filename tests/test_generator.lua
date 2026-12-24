@@ -391,6 +391,58 @@ describe('Generated figures', function()
     expect(count).to.be_equal_to(4)
   end)
 
+  local function lengths_for(count, total)
+    local figure = generate(
+      {generation.TotalDurationRule{exact_total = total}},
+      {context = {num_notes = count}}):generate_one()
+    local lengths = {}
+    for i, note in ipairs(figure.notes) do
+      lengths[i] = string.format('%.4g', note.duration)
+    end
+    table.sort(lengths)
+    return table.concat(lengths, ' ')
+  end
+
+  it('should share out a total', function()
+    expect(lengths_for(4, 16)).to.be_equal_to('4 4 4 4')
+    expect(lengths_for(5, 1)).to.be_equal_to('0.125 0.125 0.25 0.25 0.25')
+    expect(lengths_for(32, 4))
+      .to.be_equal_to(('0.125 '):rep(32):sub(1, -2))
+  end)
+
+  it('should not search long for a total it cannot write', function()
+    local start = os.clock()
+    expect(lengths_for(24, 7.2)).to.be_equal_to(('0.3 '):rep(24):sub(1, -2))
+    expect(lengths_for(32, 9.6)).to.be_equal_to(('0.3 '):rep(32):sub(1, -2))
+    expect(os.clock() - start < 10).to.be_truthy()
+  end)
+
+  it('should vary pitches in a range of their own', function()
+    for _, range in ipairs{{24, 47}, {86, 100}, {28, 50}} do
+      local seen, count = {}, 0
+      for seed = 1, 4 do
+        local figure = generate({generation.PitchRangeRule{
+          min_pitch = range[1], max_pitch = range[2]}}, {seed = seed})
+          :generate_one()
+        for _, note in ipairs(figure.notes) do
+          local number = llx.tointeger(note.pitch)
+          if not seen[number] then seen[number], count = true, count + 1 end
+        end
+      end
+      expect(count >= 8).to.be_truthy()
+    end
+  end)
+
+  it('should keep defaults for the notes that rules leave open', function()
+    local figure = generate({
+      generation.FixedDurationRule{index = 2, duration = 4},
+      generation.FixedVolumeRule{index = 3, volume = 0.3}}):generate_one()
+    for i, note in ipairs(figure.notes) do
+      expect(note.duration).to.be_equal_to(i == 2 and 4 or 1)
+      expect(note.volume).to.be_equal_to(i == 3 and 0.3 or 0.8)
+    end
+  end)
+
   it('should fill a beat with triplets', function()
     local rules = {generation.TotalDurationRule{exact_total = 1}}
     for i = 1, 3 do
