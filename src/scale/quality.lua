@@ -1,5 +1,8 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
+--- Chord qualities: the intervals of a chord above its root.
+-- @module musica.quality
+
 local llx = require 'llx'
 local compat = require 'llx.compat'
 local pitch = require 'musica.pitch'
@@ -38,6 +41,9 @@ local QualityByPitchIntervals = llx.Schema{
   required={'pitch_intervals'},
 }
 
+-- The symbol of each of `qualities`.
+local symbols = llx.List{}
+
 Quality = llx.class 'Quality' {
   __init = function(self, args)
     self.name = args.name
@@ -63,6 +69,15 @@ Quality = llx.class 'Quality' {
       end
     end
     self.pitch_intervals = pitch_intervals
+  end,
+
+  --- What a chord symbol has after its root, such as "m7" and "" for major.
+  -- @treturn string|nil nil when the quality has no name
+  symbol = function(self)
+    for i, quality in ipairs(qualities) do
+      if quality == self then return symbols[i] end
+    end
+    return nil
   end,
 
   __index = multi_index(function(self, index)
@@ -98,37 +113,147 @@ Quality = llx.class 'Quality' {
   end;
 }
 
-Quality.major = Quality{
-  name='major',
-  pitch_intervals=llx.List{
-    PitchInterval.unison,
-    PitchInterval.major_third,
-    PitchInterval.perfect_fifth,
-  },
+-- The qualities that have a name: the name, the symbol, the notes as {interval
+-- number from 0, semitones}, and other symbols that are read as the same. The
+-- plainest come first.
+local QUALITIES = {
+  {'major', '',
+   {{0, 0}, {2, 4}, {4, 7}},
+   {'maj', 'M'}},
+  {'minor', 'm',
+   {{0, 0}, {2, 3}, {4, 7}},
+   {'min', '-'}},
+  {'augmented', 'aug',
+   {{0, 0}, {2, 4}, {4, 8}},
+   {'+'}},
+  {'diminished', 'dim',
+   {{0, 0}, {2, 3}, {4, 6}},
+   {'o', '\194\176'}},
+  {'dominant_seventh', '7',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}},
+   {'dom7'}},
+  {'major_seventh', 'maj7',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 11}},
+   {'M7', '\206\148', '\206\1487'}},
+  {'minor_seventh', 'm7',
+   {{0, 0}, {2, 3}, {4, 7}, {6, 10}},
+   {'min7', '-7'}},
+  {'half_diminished_seventh', 'm7b5',
+   {{0, 0}, {2, 3}, {4, 6}, {6, 10}},
+   {'\195\184', '\195\1847', 'min7b5', '-7b5'}},
+  {'diminished_seventh', 'dim7',
+   {{0, 0}, {2, 3}, {4, 6}, {6, 9}},
+   {'o7', '\194\1767'}},
+  {'minor_major_seventh', 'mmaj7',
+   {{0, 0}, {2, 3}, {4, 7}, {6, 11}},
+   {'mM7', 'mMaj7', 'm(maj7)', 'minmaj7', '-maj7'}},
+  {'augmented_seventh', 'aug7',
+   {{0, 0}, {2, 4}, {4, 8}, {6, 10}},
+   {'+7', '7#5'}},
+  {'augmented_major_seventh', 'augmaj7',
+   {{0, 0}, {2, 4}, {4, 8}, {6, 11}},
+   {'+maj7', 'maj7#5', 'M7#5'}},
+  {'dominant_seventh_flat_fifth', '7b5',
+   {{0, 0}, {2, 4}, {4, 6}, {6, 10}},
+   {}},
+  {'dominant_ninth', '9',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}, {8, 14}},
+   {}},
+  {'major_ninth', 'maj9',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 11}, {8, 14}},
+   {'M9'}},
+  {'minor_ninth', 'm9',
+   {{0, 0}, {2, 3}, {4, 7}, {6, 10}, {8, 14}},
+   {'min9', '-9'}},
+  {'dominant_seventh_flat_ninth', '7b9',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}, {8, 13}},
+   {}},
+  {'dominant_seventh_sharp_ninth', '7#9',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}, {8, 15}},
+   {}},
+  {'dominant_eleventh', '11',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}, {8, 14}, {10, 17}},
+   {}},
+  {'major_eleventh', 'maj11',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 11}, {8, 14}, {10, 17}},
+   {'M11'}},
+  {'minor_eleventh', 'm11',
+   {{0, 0}, {2, 3}, {4, 7}, {6, 10}, {8, 14}, {10, 17}},
+   {'min11', '-11'}},
+  {'dominant_seventh_sharp_eleventh', '7#11',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}, {10, 18}},
+   {}},
+  {'major_seventh_sharp_eleventh', 'maj7#11',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 11}, {10, 18}},
+   {'M7#11'}},
+  {'dominant_thirteenth', '13',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}, {8, 14}, {10, 17}, {12, 21}},
+   {}},
+  {'major_thirteenth', 'maj13',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 11}, {8, 14}, {10, 17}, {12, 21}},
+   {'M13'}},
+  {'minor_thirteenth', 'm13',
+   {{0, 0}, {2, 3}, {4, 7}, {6, 10}, {8, 14}, {10, 17}, {12, 21}},
+   {'min13', '-13'}},
+  {'major_sixth', '6',
+   {{0, 0}, {2, 4}, {4, 7}, {5, 9}},
+   {'maj6', 'M6', 'add6'}},
+  {'minor_sixth', 'm6',
+   {{0, 0}, {2, 3}, {4, 7}, {5, 9}},
+   {'min6', '-6', 'madd6'}},
+  {'six_nine', '6/9',
+   {{0, 0}, {2, 4}, {4, 7}, {5, 9}, {8, 14}},
+   {'69'}},
+  {'minor_six_nine', 'm6/9',
+   {{0, 0}, {2, 3}, {4, 7}, {5, 9}, {8, 14}},
+   {'m69'}},
+  {'added_ninth', 'add9',
+   {{0, 0}, {2, 4}, {4, 7}, {8, 14}},
+   {'add2'}},
+  {'minor_added_ninth', 'madd9',
+   {{0, 0}, {2, 3}, {4, 7}, {8, 14}},
+   {'madd2'}},
+  {'suspended_fourth', 'sus4',
+   {{0, 0}, {3, 5}, {4, 7}},
+   {'sus'}},
+  {'suspended_second', 'sus2',
+   {{0, 0}, {1, 2}, {4, 7}},
+   {}},
+  {'dominant_seventh_suspended_fourth', '7sus4',
+   {{0, 0}, {3, 5}, {4, 7}, {6, 10}},
+   {'7sus'}},
+  {'dominant_ninth_suspended_fourth', '9sus4',
+   {{0, 0}, {3, 5}, {4, 7}, {6, 10}, {8, 14}},
+   {'9sus'}},
+  {'power', '5',
+   {{0, 0}, {4, 7}},
+   {}},
 }
-Quality.minor = Quality{
-  name='minor',
-  pitch_intervals=llx.List{
-    PitchInterval.unison,
-    PitchInterval.minor_third,
-    PitchInterval.perfect_fifth,
-  },
-}
-Quality.augmented = Quality{
-  name='augmented',
-  pitch_intervals=llx.List{
-    PitchInterval.unison,
-    PitchInterval.major_third,
-    PitchInterval.augmented_fifth,
-  },
-}
-Quality.diminished = Quality{
-  name='diminished',
-  pitch_intervals=llx.List{
-    PitchInterval.unison,
-    PitchInterval.minor_third,
-    PitchInterval.diminished_fifth,
-  },
-}
+
+--- Every quality that has a name, the plainest first.
+qualities = llx.List{}
+
+local quality_by_symbol = {}
+
+for _, row in ipairs(QUALITIES) do
+  local name, symbol, notes, aliases = row[1], row[2], row[3], row[4]
+  local intervals = llx.List{}
+  for i, note in ipairs(notes) do
+    intervals[i] = PitchInterval{number=note[1], semitone_interval=note[2]}
+  end
+  local quality = Quality{name=name, pitch_intervals=intervals}
+  Quality[name] = quality
+  qualities:insert(quality)
+  symbols:insert(symbol)
+  quality_by_symbol[symbol] = quality
+  for _, alias in ipairs(aliases) do quality_by_symbol[alias] = quality end
+end
+
+--- The quality that a chord symbol names after its root.
+-- @tparam string symbol Such as "m7", or "" for major
+-- @treturn Quality|nil nil when there is none
+function quality_of_symbol(symbol)
+  return quality_by_symbol[symbol]
+end
 
 return _M

@@ -67,6 +67,21 @@ Note = class 'Note' {
                 duration=finish - self.time, volume=self.volume}
   end,
 
+  --- Returns a new Note moved by an interval.
+  -- @tparam Note self
+  -- @tparam PitchInterval|number interval An interval or a number of semitones
+  -- @treturn Note
+  transpose = function(self, interval)
+    local pitch
+    if isinstance(self.pitch, Pitch) then
+      pitch = self.pitch:transpose(interval)
+    else
+      pitch = self.pitch + tointeger(interval)
+    end
+    return Note{pitch=pitch, time=self.time,
+                duration=self.duration, volume=self.volume}
+  end,
+
   --- Returns the time at which the note terminates.
   finish = function(self)
     return self.time + self.duration

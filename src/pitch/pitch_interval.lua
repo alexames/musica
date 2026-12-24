@@ -199,6 +199,25 @@ PitchInterval = llx.class 'PitchInterval' {
   imperfect_intervals = List{1, 2, 5, 6},
 }
 
+-- The interval number (0 = unison) that usually spells each distance in
+-- semitones: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B above a C.
+local USUAL_NUMBERS = {[0]=0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6}
+
+--- The interval that a number of semitones usually makes, such as a minor
+-- third for 3. A PitchInterval is returned as it is.
+-- @tparam number|PitchInterval value
+-- @treturn PitchInterval
+function interval_of(value)
+  if isinstance(value, PitchInterval) then return value end
+  if type(value) ~= 'number' or value % 1 ~= 0 then
+    error('Expected a PitchInterval or a whole number of semitones, got '
+      .. tostring(value), 2)
+  end
+  return PitchInterval{
+    number=USUAL_NUMBERS[value % 12] + 7 * compat.floordiv(value, 12),
+    semitone_interval=value}
+end
+
 local IQ = IntervalQuality
 
 PitchInterval.unison = PitchInterval{

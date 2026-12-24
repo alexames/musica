@@ -12,21 +12,18 @@ local _ENV, _M = llx.environment.create_module_environment()
 local class = llx.class
 local List = llx.List
 local Pitch = pitch.Pitch
+local interval_of = pitch_interval.interval_of
 local PitchInterval = pitch_interval.PitchInterval
 local Spiral = spiral.Spiral
 local multi_index = util.multi_index
 local intervals_to_indices = util.intervals_to_indices
 
--- The interval number (0 = unison) that usually spells each distance in
--- semitones: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B above a C.
-local USUAL_NUMBERS = {[0]=0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6}
-
---- The interval number of the i'th degree (from 0) of a mode.
+--- The interval from the tonic to the i'th degree (from 0) of a mode.
 -- Seven notes take one letter each. Any other count cannot, so each note is
 -- spelled by its distance from the tonic and the octave stays an octave.
-local function interval_number(degree, semitones, length)
-  if length == 7 then return degree end
-  return USUAL_NUMBERS[semitones % 12] + 7 * compat.floordiv(semitones, 12)
+local function interval_to_degree(degree, semitones, length)
+  if length ~= 7 then return interval_of(semitones) end
+  return PitchInterval{number=degree, semitone_interval=semitones}
 end
 
 Mode = class 'Mode' {
@@ -34,9 +31,7 @@ Mode = class 'Mode' {
     self.semitone_intervals = semitone_intervals
     local pitch_intervals = {}
     for i, v in ipairs(intervals_to_indices(semitone_intervals)) do
-      pitch_intervals[i] = PitchInterval{
-        number=interval_number(i - 1, v, #semitone_intervals),
-        semitone_interval=v}
+      pitch_intervals[i] = interval_to_degree(i - 1, v, #semitone_intervals)
     end
     self.pitch_intervals = Spiral(pitch_intervals)
   end,

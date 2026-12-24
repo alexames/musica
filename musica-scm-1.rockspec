@@ -91,6 +91,7 @@ build = {
       ["musica.dynamics"] = "src/expression/dynamics.lua",
 
       -- Song / Export
+      ["musica.harmony"] = "src/scale/harmony.lua",
       ["musica.instrument"] = "src/song/instrument.lua",
       ["musica.key_signature"] = "src/song/key_signature.lua",
       ["musica.lilypond"] = "src/song/lilypond.lua",

@@ -23,6 +23,7 @@ local isinstance = llx.isinstance
 local List = llx.List
 local major_pitch_intervals = pitch_util.major_pitch_intervals
 local PitchClass = pitch_class.PitchClass
+local interval_of = pitch_interval.interval_of
 local PitchInterval = pitch_interval.PitchInterval
 local tointeger = llx.tointeger
 local zip = llx.functional.zip
@@ -46,6 +47,69 @@ local lowest_pitch_indices = {
   [PitchClass.B] = 23,
 }
 
+local ACCIDENTAL_VALUES = {
+  ['#'] = 1, b = -1, x = 2,
+  ['\226\153\175'] = 1,  -- the sharp sign
+  ['\226\153\173'] = -1,  -- the flat sign
+}
+
+--- Reads the letter and accidentals that a text starts with.
+-- @tparam string text Such as "F#m7"
+-- @treturn PitchClass|nil nil when it does not start with a letter from A to G
+-- @treturn number Accidentals
+-- @treturn string The rest of the text
+function read_pitch_class(text)
+  local pitch_class = text:match('^[A-G]') and PitchClass[text:sub(1, 1)]
+  if not pitch_class then return nil end
+  local accidentals = 0
+  local position = 2
+  while position <= #text do
+    local length = ACCIDENTAL_VALUES[text:sub(position, position)] and 1 or 3
+    local value = ACCIDENTAL_VALUES[text:sub(position, position + length - 1)]
+    if not value then break end
+    accidentals = accidentals + value
+    position = position + length
+  end
+  return pitch_class, accidentals, text:sub(position)
+end
+
+--- Reads a pitch such as "C4", "F#3", "Bb-1" or "Cx5".
+-- Without an octave it is in the octave of middle C.
+-- @tparam string text
+-- @treturn Pitch
+function parse_pitch(text)
+  local first = text:sub(1, 1):upper()
+  local pitch_class, accidentals, rest = read_pitch_class(first .. text:sub(2))
+  if not pitch_class or not (rest == '' or rest:match('^%-?%d+$')) then
+    error('Cannot read the pitch "' .. text .. '"', 2)
+  end
+  return Pitch{pitch_class=pitch_class, accidentals=accidentals,
+               octave=rest ~= '' and tointeger(tonumber(rest)) or nil}
+end
+
+--- Moves something by a number of semitones, which does not say how to spell
+-- the result, and spells it with as few accidentals as possible.
+-- @tparam Pitch pitch What it is built on
+-- @tparam number semitones
+-- @tparam function build Makes the result from a new Pitch
+-- @tparam function pitches_of Returns the pitches of a result
+-- @return A result of build
+function transpose_simply(pitch, semitones, build, pitches_of)
+  local usual = interval_of(semitones)
+  local best, fewest
+  -- The usual interval first, so that it is chosen among equals.
+  for _, offset in ipairs{0, 1, -1} do
+    local result = build(pitch + PitchInterval{
+      number=usual.number + offset, semitone_interval=semitones})
+    local count = 0
+    for _, each in ipairs(pitches_of(result)) do
+      count = count + math.abs(each.accidentals)
+    end
+    if not fewest or count < fewest then best, fewest = result, count end
+  end
+  return best
+end
+
 --- Represents an absolute musical pitch.
 -- A Pitch combines a pitch class (A-G), octave, and accidentals to
 -- represent a specific frequency. Pitches can be compared, added to
@@ -57,7 +121,8 @@ Pitch = class 'Pitch' {
   -- pitch_index (MIDI-like absolute number), or from a midi_index.
   -- @function Pitch:__init
   -- @tparam Pitch self
-  -- @tparam table args Table with construction parameters
+  -- @tparam table|string args Table with construction parameters, or the name
+  -- of a pitch such as "C4", as for parse_pitch
   -- @tparam[opt] PitchClass args.pitch_class PitchClass (A-G)
   -- @tparam[opt=4] number args.octave Octave number (default: 4 for middle
   -- octave, or the octave nearest args.pitch_index)
@@ -72,6 +137,7 @@ Pitch = class 'Pitch' {
   -- local fsharp3 = Pitch{pitch_class=PitchClass.F, octave=3, accidentals=1}
   -- local from_midi = Pitch{midi_index=60}  -- Middle C
   __init = function(self, args)
+    if type(args) == 'string' then args = parse_pitch(args) end
     local pitch_class = args.pitch_class
     local octave = args.octave
     local accidentals = args.accidentals or 0
@@ -117,6 +183,29 @@ Pitch = class 'Pitch' {
     else
       self.accidentals = accidentals
     end
+  end,
+
+  --- The letter and accidentals of the pitch, such as "F#" or "Bb".
+  -- @treturn string
+  class_name = function(self)
+    local sign = self.accidentals < 0 and 'b' or '#'
+    return self.pitch_class.name .. sign:rep(math.abs(self.accidentals))
+  end,
+
+  --- The name of the pitch, such as "F#3". parse_pitch reads it.
+  -- @treturn string
+  name = function(self)
+    return compat.format('%s%d', self:class_name(), self.octave)
+  end,
+
+  --- Moves the pitch by an interval.
+  -- @tparam PitchInterval|number interval An interval, which sets the spelling,
+  -- or a number of semitones
+  -- @treturn Pitch
+  transpose = function(self, interval)
+    if isinstance(interval, PitchInterval) then return self + interval end
+    return transpose_simply(self, interval,
+      function(pitch) return pitch end, function(pitch) return {pitch} end)
   end,
 
   --- Checks if two pitches are enharmonically equivalent.
