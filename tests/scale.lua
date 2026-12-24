@@ -305,6 +305,12 @@ describe('ScaleTest', function()
     )).to.be_truthy()
   end)
 
+  it('should return true when a non-C scale contains its own tonic', function()
+    local g = Scale{tonic=Pitch.g4, mode=Mode.major}
+    expect(g:contains(g)).to.be_truthy()
+    expect(g:contains(Pitch.fsharp4)).to.be_truthy()
+  end)
+
   it('should return false when scale does not contain csharp4', function()
     scale = Scale{tonic=Pitch.c4, mode=Mode.major}
     expect(scale:contains(Pitch.csharp4)).to.be_falsy()

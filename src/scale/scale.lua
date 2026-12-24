@@ -151,8 +151,12 @@ Scale = llx.class 'Scale' {
 
     local octave_interval = self._octave_interval
     local pitch_class_set = self._pitch_class_set
+    local tonic_index = tointeger(self.tonic)
     for i=1, #other_pitch_indices do
-      local pc = tointeger(other_pitch_indices[i])
+      -- Offsets in pitch_class_set are relative to the tonic, so measure
+      -- the other pitch relative to the tonic before reducing it modulo
+      -- the octave.
+      local pc = (tointeger(other_pitch_indices[i]) - tonic_index)
           % octave_interval
       if not pitch_class_set[pc] then
         return false
