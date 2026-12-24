@@ -7,12 +7,22 @@
 local accidental = require 'musica.accidental'
 local llx = require 'llx'
 local compat = require 'llx.compat'
+local mode_module = require 'musica.mode'
 local pitch_class = require 'musica.pitch_class'
+local pitch_module = require 'musica.pitch'
+local scale_module = require 'musica.scale'
+local time_signature = require 'musica.time_signature'
+
+require 'musica.modes'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
 local Accidental = accidental.Accidental
+local Mode = mode_module.Mode
+local Pitch = pitch_module.Pitch
 local PitchClass = pitch_class.PitchClass
+local Scale = scale_module.Scale
+local common_time = time_signature.common_time
 local isinstance = llx.isinstance
 local tointeger = llx.tointeger
 
@@ -59,125 +69,139 @@ local function octave_to_lilypond(octave)
   end
 end
 
---- Convert a Pitch to LilyPond notation.
--- @param pitch A Pitch object
+--- Quote a string for LilyPond.
+local function quote(value)
+  return '"' .. tostring(value):gsub('[\\"]', '\\%0') .. '"'
+end
+
+--- Convert a pitch to LilyPond notation.
+-- @param pitch A Pitch, or a MIDI note number
+-- @param[opt] key A Scale; a number in it is spelled as the scale spells it
 -- @return LilyPond pitch string (e.g., "c'", "fis''", "bes,")
-pitch_to_lilypond = function(pitch)
+pitch_to_lilypond = function(pitch, key)
+  if not isinstance(pitch, Pitch) then
+    local scale_index = isinstance(key, Scale) and key:to_scale_index(pitch)
+    pitch = scale_index and key:to_pitch(scale_index)
+      or Pitch{midi_index=pitch}
+  end
   local name = lilypond_pitch_names[pitch.pitch_class]
   local acc = accidentals_to_lilypond(pitch.accidentals)
   local oct = octave_to_lilypond(pitch.octave)
   return name .. acc .. oct
 end
 
--- Standard note duration values and their LilyPond equivalents
--- LilyPond uses: 1=whole, 2=half, 4=quarter, 8=eighth, 16=sixteenth, etc.
-local DURATION_TOLERANCE = 0.001
+-- Rhythms are worked out in whole ticks. A beat (quarter note) has 6720, which
+-- divides evenly by 64, by 3 * 32, by 5 * 16 and by 7 * 16.
+local TICKS_PER_BEAT = 6720
 
---- Find the best LilyPond duration representation for a given beat duration.
--- Handles standard notes, dotted notes, and ties for complex durations.
--- @param duration Duration in beats (quarter note = 1.0)
--- @return LilyPond duration string, and any remaining duration for ties
-duration_to_lilypond = function(duration)
-  -- Standard durations in beats (quarter note = 1)
-  local standard_durations = {
-    {beats = 4.0, lily = '1'},      -- whole note
-    {beats = 2.0, lily = '2'},      -- half note
-    {beats = 1.0, lily = '4'},      -- quarter note
-    {beats = 0.5, lily = '8'},      -- eighth note
-    {beats = 0.25, lily = '16'},    -- sixteenth note
-    {beats = 0.125, lily = '32'},   -- thirty-second note
-    {beats = 0.0625, lily = '64'},  -- sixty-fourth note
-  }
+-- Written durations are counted in 256th notes.
+local UNITS_PER_BEAT = 64
+local TICKS_PER_UNIT = TICKS_PER_BEAT / UNITS_PER_BEAT
 
-  -- Dotted durations
-  local dotted_durations = {
-    {beats = 6.0, lily = '1.'},     -- dotted whole
-    {beats = 3.0, lily = '2.'},     -- dotted half
-    {beats = 1.5, lily = '4.'},     -- dotted quarter
-    {beats = 0.75, lily = '8.'},    -- dotted eighth
-    {beats = 0.375, lily = '16.'},  -- dotted sixteenth
-  }
+-- The divisions of a beat a time may fall on, in the order they are tried.
+local BEAT_DIVISIONS = {16, 12, 10, 7, 32, 24}
 
-  -- Double-dotted durations
-  local double_dotted_durations = {
-    {beats = 7.0, lily = '1..'},    -- double-dotted whole
-    {beats = 3.5, lily = '2..'},    -- double-dotted half
-    {beats = 1.75, lily = '4..'},   -- double-dotted quarter
-    {beats = 0.875, lily = '8..'},  -- double-dotted eighth
-  }
+-- How far, in beats, a time may be from a division and still be on it. MIDI
+-- files round triplets to whole MIDI ticks.
+local DIVISION_TOLERANCE = 0.004
 
-  -- Check exact matches first (with tolerance)
-  for _, d in ipairs(double_dotted_durations) do
-    if math.abs(duration - d.beats) < DURATION_TOLERANCE then
-      return d.lily, 0
+-- Tuplets: this many notes in the time of `normal`.
+local TUPLETS = {
+  {count = 3, normal = 2},
+  {count = 5, normal = 4},
+  {count = 7, normal = 4},
+}
+
+--- Convert a time in beats to ticks, moving it to the nearest division.
+-- A time on no division goes to the nearest sixty-fourth note.
+local function to_ticks(beats)
+  for _, division in ipairs(BEAT_DIVISIONS) do
+    local nearest = math.floor(beats * division + 0.5)
+    if math.abs(beats - nearest / division) < DIVISION_TOLERANCE then
+      return nearest * (TICKS_PER_BEAT / division)
     end
   end
-
-  for _, d in ipairs(dotted_durations) do
-    if math.abs(duration - d.beats) < DURATION_TOLERANCE then
-      return d.lily, 0
-    end
-  end
-
-  for _, d in ipairs(standard_durations) do
-    if math.abs(duration - d.beats) < DURATION_TOLERANCE then
-      return d.lily, 0
-    end
-  end
-
-  -- For non-standard durations, find the largest fitting
-  -- duration and return remainder
-  for _, d in ipairs(standard_durations) do
-    if duration > d.beats + DURATION_TOLERANCE then
-      return d.lily, duration - d.beats
-    end
-    if math.abs(duration - d.beats) < DURATION_TOLERANCE then
-      return d.lily, 0
-    end
-  end
-
-  -- Fallback: use the smallest duration we have
-  return '64', 0
+  return math.floor(beats * 16 + 0.5) * (TICKS_PER_BEAT / 16)
 end
 
---- Convert a Note to LilyPond notation.
--- @param note A Note object
--- @return LilyPond note string (e.g., "c'4", "fis''8.", "bes,2~ bes,4")
-note_to_lilypond = function(note)
-  local pitch_str = pitch_to_lilypond(note.pitch)
-  local duration_str, remainder = duration_to_lilypond(note.duration)
-
-  if remainder > DURATION_TOLERANCE then
-    -- Need to use ties for complex durations
-    local result = pitch_str .. duration_str
-    while remainder > DURATION_TOLERANCE do
-      local next_dur, next_rem = duration_to_lilypond(remainder)
-      result = result .. '~ ' .. pitch_str .. next_dur
-      remainder = next_rem
-    end
-    return result
-  else
-    return pitch_str .. duration_str
+--- The LilyPond name of a duration that one note value can write.
+-- @param units Duration in 256th notes
+-- @return A string such as "4." or nil
+local function note_value(units)
+  local undotted = 4 * UNITS_PER_BEAT
+  while undotted >= 1 do
+    local name = compat.format('%d', 4 * UNITS_PER_BEAT / undotted)
+    if units == undotted then return name end
+    if units == undotted * 1.5 then return name .. '.' end
+    if units == undotted * 1.75 then return name .. '..' end
+    undotted = undotted / 2
   end
+  return nil
+end
+
+--- Split a duration into the note values that write it, longest first.
+-- @param units Duration in 256th notes, a whole number
+-- @return A table of strings
+local function note_values(units)
+  local values = {}
+  while units > 0 do
+    local value = note_value(units)
+    local used = units
+    if not value then
+      used = 4 * UNITS_PER_BEAT
+      while used > units do used = used / 2 end
+      value = note_value(used)
+    end
+    table.insert(values, value)
+    units = units - used
+  end
+  return values
+end
+
+--- Write a number of ticks as a scaled duration, such as "4*1/3".
+-- For the rare duration that neither note values nor one tuplet can write.
+local function scaled_duration(ticks)
+  local a, b = ticks, TICKS_PER_BEAT
+  while b ~= 0 do a, b = b, a % b end
+  return compat.format('4*%d/%d', ticks / a, TICKS_PER_BEAT / a)
+end
+
+--- The strings that write a duration outside any tuplet.
+local function plain_durations(ticks)
+  if ticks % TICKS_PER_UNIT == 0 then
+    return note_values(ticks / TICKS_PER_UNIT)
+  end
+  return {scaled_duration(ticks)}
+end
+
+--- Find the LilyPond duration for a number of beats.
+-- @param duration Duration in beats (quarter note = 1.0)
+-- @return LilyPond duration string, and the remaining beats to tie to it
+duration_to_lilypond = function(duration)
+  local ticks = math.max(to_ticks(duration), TICKS_PER_BEAT / 16)
+  local durations = plain_durations(ticks)
+  if #durations == 1 then return durations[1], 0 end
+  local first = 4 * TICKS_PER_BEAT
+  while first > ticks do first = first / 2 end
+  return durations[1], (ticks - first) / TICKS_PER_BEAT
+end
+
+--- Convert a Note to LilyPond notation, ignoring its time.
+-- @param note A Note object
+-- @param[opt] key A Scale that spells pitches given as numbers
+-- @return LilyPond note string (e.g., "c'4", "fis''8.", "bes,2~ bes,8")
+note_to_lilypond = function(note, key)
+  local pitch = pitch_to_lilypond(note.pitch, key)
+  local ticks = math.max(to_ticks(note.duration), TICKS_PER_BEAT / 16)
+  return pitch .. table.concat(plain_durations(ticks), '~ ' .. pitch)
 end
 
 --- Convert a rest duration to LilyPond notation.
 -- @param duration Duration in beats
 -- @return LilyPond rest string (e.g., "r4", "r2.")
 rest_to_lilypond = function(duration)
-  local duration_str, remainder = duration_to_lilypond(duration)
-
-  if remainder > DURATION_TOLERANCE then
-    local result = 'r' .. duration_str
-    while remainder > DURATION_TOLERANCE do
-      local next_dur, next_rem = duration_to_lilypond(remainder)
-      result = result .. ' r' .. next_dur
-      remainder = next_rem
-    end
-    return result
-  else
-    return 'r' .. duration_str
-  end
+  local ticks = math.max(to_ticks(duration), TICKS_PER_BEAT / 16)
+  return 'r' .. table.concat(plain_durations(ticks), ' r')
 end
 
 --- Generate LilyPond header block from Song metadata.
@@ -187,25 +211,25 @@ header_to_lilypond = function(song)
   local lines = {'\\header {'}
 
   if song.title then
-    table.insert(lines, compat.format('  title = "%s"', song.title))
+    table.insert(lines, '  title = ' .. quote(song.title))
   end
   if song.subtitle then
-    table.insert(lines, compat.format('  subtitle = "%s"', song.subtitle))
+    table.insert(lines, '  subtitle = ' .. quote(song.subtitle))
   end
   if song.composer then
-    table.insert(lines, compat.format('  composer = "%s"', song.composer))
+    table.insert(lines, '  composer = ' .. quote(song.composer))
   end
   if song.arranger then
-    table.insert(lines, compat.format('  arranger = "Arr. %s"', song.arranger))
+    table.insert(lines, '  arranger = ' .. quote('Arr. ' .. song.arranger))
   end
   if song.opus then
-    table.insert(lines, compat.format('  opus = "%s"', song.opus))
+    table.insert(lines, '  opus = ' .. quote(song.opus))
   end
   if song.dedication then
-    table.insert(lines, compat.format('  dedication = "%s"', song.dedication))
+    table.insert(lines, '  dedication = ' .. quote(song.dedication))
   end
   if song.copyright then
-    table.insert(lines, compat.format('  copyright = "%s"', song.copyright))
+    table.insert(lines, '  copyright = ' .. quote(song.copyright))
   end
 
   table.insert(lines, '}')
@@ -219,26 +243,53 @@ meter_to_lilypond = function(meter)
   if not meter then
     return '\\time 4/4'
   end
-  -- Count pulses and determine time signature
-  local num_pulses = #meter.pulseSequence
-  -- Default to quarter note denominator
-  return compat.format('\\time %d/4', num_pulses)
+  local signature = meter:time_signature()
+  return compat.format('\\time %d/%d',
+    signature.numerator, signature.denominator)
 end
 
 --- Convert tempo to LilyPond tempo marking.
+-- LilyPond takes whole beats per minute only, so the tempo is rounded.
 -- @param tempo A Tempo object or nil
 -- @return LilyPond tempo string
 tempo_to_lilypond = function(tempo)
   if not tempo then
     return ''
   end
+  local bpm = math.floor(tempo.bpm + 0.5)
   if tempo.marking then
     -- Use Italian tempo marking with BPM
     local marking_capitalized = tempo.marking:gsub('^%l', string.upper)
-    return compat.format('\\tempo "%s" 4 = %d', marking_capitalized, tempo.bpm)
+    return compat.format('\\tempo %s 4 = %d', quote(marking_capitalized), bpm)
   else
-    return compat.format('\\tempo 4 = %d', tempo.bpm)
+    return compat.format('\\tempo 4 = %d', bpm)
   end
+end
+
+local KEY_MODES = {
+  {Mode.major, 'major'},
+  {Mode.minor, 'minor'},
+  {Mode.dorian, 'dorian'},
+  {Mode.phrygian, 'phrygian'},
+  {Mode.lydian, 'lydian'},
+  {Mode.mixolydian, 'mixolydian'},
+  {Mode.locrian, 'locrian'},
+}
+
+--- The LilyPond mode whose key signature suits a Mode.
+-- A mode with no signature of its own, such as harmonic minor, takes that of
+-- minor when it has a minor third and no major third, and otherwise of major.
+local function mode_to_lilypond(mode)
+  for _, entry in ipairs(KEY_MODES) do
+    if mode.semitone_intervals == entry[1].semitone_intervals then
+      return entry[2]
+    end
+  end
+  local has = {}
+  for i = 0, compat.len(mode) - 1 do
+    has[tointeger(mode[i])] = true
+  end
+  return has[3] and not has[4] and 'minor' or 'major'
 end
 
 --- Convert a key to LilyPond key signature.
@@ -253,8 +304,8 @@ key_to_lilypond = function(key)
     -- Remove octave marks
     local tonic_str =
       pitch_to_lilypond(key.tonic):gsub("[',]", "")
-    local mode_str = key.mode.name or 'major'
-    return compat.format('\\key %s \\%s', tonic_str, mode_str:lower())
+    return compat.format('\\key %s \\%s', tonic_str,
+      mode_to_lilypond(key.mode))
   end
   return '\\key c \\major'
 end
@@ -278,130 +329,242 @@ clef_to_lilypond = function(clef)
   return '\\clef treble'
 end
 
---- Group notes by time to detect chords.
--- @param notes List of notes sorted by time
--- @return List of note groups, where each group contains notes at the same time
-local function group_simultaneous_notes(notes)
-  local groups = {}
-  local current_group = nil
-  local current_time = nil
-
-  for _, note in ipairs(notes) do
-    if current_time == nil
-        or math.abs(note.time - current_time) > DURATION_TOLERANCE then
-      -- New time point
-      if current_group then
-        table.insert(groups, current_group)
+--- Gather a channel's notes into chords: notes that start and end together.
+-- @return A table of {start=ticks, finish=ticks, notes={...}} in time order
+local function gather_chords(channel)
+  local chords = {}
+  local by_extent = {}
+  for _, figure_instance in ipairs(channel.figure_instances) do
+    for _, note in figure_instance:time_adjusted_notes() do
+      if note.time < 0 then
+        error('LilyPond export: a note starts before the song does', 0)
       end
-      current_group = {note}
-      current_time = note.time
-    else
-      -- Same time point - add to chord
-      table.insert(current_group, note)
+      local start = to_ticks(note.time)
+      local finish = math.max(to_ticks(note:finish()),
+                              start + TICKS_PER_BEAT / 16)
+      local extent = compat.format('%d %d', start, finish)
+      local chord = by_extent[extent]
+      if not chord then
+        chord = {start = start, finish = finish, notes = {}}
+        by_extent[extent] = chord
+        table.insert(chords, chord)
+      end
+      table.insert(chord.notes, note)
     end
   end
-
-  if current_group then
-    table.insert(groups, current_group)
-  end
-
-  return groups
-end
-
---- Convert a group of simultaneous notes to LilyPond.
--- @param notes List of notes at the same time
--- @return LilyPond chord or single note string
-local function note_group_to_lilypond(notes)
-  if #notes == 1 then
-    return note_to_lilypond(notes[1])
-  else
-    -- It's a chord - use angle brackets
-    -- Sort notes by pitch for consistent output
-    table.sort(notes, function(a, b)
+  for _, chord in ipairs(chords) do
+    table.sort(chord.notes, function(a, b)
       return tointeger(a.pitch) < tointeger(b.pitch)
     end)
+    chord.top = tointeger(chord.notes[#chord.notes].pitch)
+  end
+  table.sort(chords, function(a, b)
+    if a.start ~= b.start then return a.start < b.start end
+    if a.top ~= b.top then return a.top > b.top end
+    return a.finish > b.finish
+  end)
+  return chords
+end
 
-    local pitches = {}
-    for _, note in ipairs(notes) do
-      table.insert(pitches, pitch_to_lilypond(note.pitch))
+--- Write the pitches of a chord, each once: "c'" or "<c' e'>".
+local function chord_pitches(chord, key)
+  local pitches = {}
+  local previous
+  for _, note in ipairs(chord.notes) do
+    local index = tointeger(note.pitch)
+    if index ~= previous then
+      table.insert(pitches, pitch_to_lilypond(note.pitch, key))
     end
-    local chord_pitches = '<' .. table.concat(pitches, ' ') .. '>'
+    previous = index
+  end
+  if #pitches == 1 then return pitches[1] end
+  return '<' .. table.concat(pitches, ' ') .. '>'
+end
 
-    -- Use duration of first note (they should all be
-    -- the same for a proper chord)
-    local duration_str, remainder = duration_to_lilypond(notes[1].duration)
-
-    if remainder > DURATION_TOLERANCE then
-      -- Need to use ties for complex durations
-      local result = chord_pitches .. duration_str
-      while remainder > DURATION_TOLERANCE do
-        local next_dur, next_rem = duration_to_lilypond(remainder)
-        result = result .. '~ ' .. chord_pitches .. next_dur
-        remainder = next_rem
+--- Share chords out so that none in a voice overlap.
+-- @return A table of voices. Each is a table of {start, finish, text}
+-- segments that fills the time from 0 to `length`; `text` is nil for silence.
+local function make_voices(chords, length, key)
+  local voices = {}
+  for _, chord in ipairs(chords) do
+    local voice
+    for _, candidate in ipairs(voices) do
+      if candidate.finish <= chord.start then
+        voice = candidate
+        break
       end
-      return result
-    else
-      return chord_pitches .. duration_str
+    end
+    if not voice then
+      voice = {finish = 0}
+      table.insert(voices, voice)
+    end
+    if voice.finish < chord.start then
+      table.insert(voice, {start = voice.finish, finish = chord.start})
+    end
+    table.insert(voice, {start = chord.start, finish = chord.finish,
+                         text = chord_pitches(chord, key)})
+    voice.finish = chord.finish
+  end
+  for _, voice in ipairs(voices) do
+    if voice.finish < length then
+      table.insert(voice, {start = voice.finish, finish = length})
     end
   end
+  return voices
+end
+
+--- Write the part of a voice between two times.
+-- @param durations_of Function from ticks to a table of duration strings
+local function write_span(output, voice, start, finish, silence, durations_of)
+  for _, segment in ipairs(voice) do
+    local from = math.max(segment.start, start)
+    local to = math.min(segment.finish, finish)
+    if from < to then
+      local durations = durations_of(to - from)
+      for i, duration in ipairs(durations) do
+        local continues = segment.text
+          and (i < #durations or to < segment.finish)
+        table.insert(output, (segment.text or silence) .. duration
+          .. (continues and '~' or ''))
+      end
+    end
+  end
+end
+
+--- Whether every time is a whole number of `unit` ticks after `start`.
+local function all_on_grid(times, start, unit)
+  for _, time in ipairs(times) do
+    if (time - start) % unit ~= 0 then return false end
+  end
+  return true
+end
+
+--- Find the tuplet, if any, that a stretch of a measure needs.
+-- @param times Every time in the measure at which the voice changes
+-- @param start Start of the stretch
+-- @param remaining Ticks from there to the end of the measure
+-- @param offset Ticks from the start of the measure
+-- @return The length of the stretch, a TUPLETS entry or nil, and whether
+-- the stretch can only be written with scaled durations
+local function find_tuplet(times, start, remaining, offset)
+  local function inside(length)
+    local found = {}
+    for _, time in ipairs(times) do
+      if time > start and time < start + length then
+        table.insert(found, time)
+      end
+    end
+    return found
+  end
+
+  -- A tuplet over several beats has a change on none but its own notes.
+  for _, beats in ipairs{4, 2} do
+    local length = beats * TICKS_PER_BEAT
+    if length <= remaining and offset % length == 0 then
+      local changes = inside(length)
+      for _, tuplet in ipairs(TUPLETS) do
+        if #changes > 0
+            and all_on_grid(changes, start, length / tuplet.count) then
+          return length, tuplet
+        end
+      end
+    end
+  end
+
+  local length = TICKS_PER_BEAT
+  while length > remaining do length = length / 2 end
+  local changes = inside(length)
+  if all_on_grid(changes, start, TICKS_PER_UNIT) then return length end
+  for _, tuplet in ipairs(TUPLETS) do
+    local unit = TICKS_PER_UNIT * tuplet.normal / tuplet.count
+    if all_on_grid(changes, start, unit) then return length, tuplet end
+  end
+  return length, nil, true
+end
+
+--- Write one measure of a voice.
+local function write_measure(voice, start, length, silence)
+  local finish = start + length
+  local times = {}
+  for _, segment in ipairs(voice) do
+    if segment.start <= start and segment.finish >= finish
+        and not segment.text and silence == 'r' then
+      -- A rest for the whole measure, centred in it.
+      local rest = scaled_duration(length / 4):gsub('^4', 'R1')
+      return (rest:gsub('%*1/1$', ''))
+    end
+    if segment.start > start and segment.start < finish then
+      table.insert(times, segment.start)
+    end
+  end
+
+  local output = {}
+  local plain_start = start
+  local position = start
+  local function finish_plain()
+    if plain_start < position then
+      write_span(output, voice, plain_start, position, silence,
+                 plain_durations)
+    end
+  end
+  while position < finish do
+    local stretch, tuplet, scaled =
+      find_tuplet(times, position, finish - position, position - start)
+    if tuplet or scaled then
+      finish_plain()
+      if tuplet then
+        local unit = TICKS_PER_UNIT * tuplet.normal / tuplet.count
+        table.insert(output, compat.format('\\tuplet %d/%d {',
+          tuplet.count, tuplet.normal))
+        write_span(output, voice, position, position + stretch, silence,
+          function(ticks) return note_values(ticks / unit) end)
+        table.insert(output, '}')
+      else
+        write_span(output, voice, position, position + stretch, silence,
+          function(ticks) return {scaled_duration(ticks)} end)
+      end
+      plain_start = position + stretch
+    end
+    position = position + stretch
+  end
+  finish_plain()
+  return table.concat(output, ' ')
 end
 
 --- Convert a channel's music content to LilyPond notation.
+-- Notes that overlap without starting and ending together go to separate
+-- voices. Notes are split at bar lines and tied.
 -- @param channel A Channel object
--- @param song The parent Song object (for tempo/key/meter info)
+-- @param song The parent Song object (for key/meter info)
 -- @return LilyPond music expression string
 channel_to_lilypond = function(channel, song)
-  -- Collect all notes from all figure instances
-  local all_notes = {}
-  for _, figure_instance in ipairs(channel.figure_instances) do
-    for _, note in figure_instance:time_adjusted_notes() do
-      table.insert(all_notes, note)
-    end
-  end
-
-  -- Sort notes by time
-  table.sort(all_notes, function(a, b)
-    if math.abs(a.time - b.time) < DURATION_TOLERANCE then
-      return tointeger(a.pitch) < tointeger(b.pitch)
-    end
-    return a.time < b.time
-  end)
-
-  if #all_notes == 0 then
+  local chords = gather_chords(channel)
+  if #chords == 0 then
     return ''
   end
 
-  -- Group simultaneous notes (chords)
-  local note_groups = group_simultaneous_notes(all_notes)
-
-  -- Convert to LilyPond, adding rests where needed
-  local music_elements = {}
-  local current_time = 0
-
-  for _, group in ipairs(note_groups) do
-    local note_time = group[1].time
-
-    -- Add rest if there's a gap
-    if note_time > current_time + DURATION_TOLERANCE then
-      local gap = note_time - current_time
-      table.insert(music_elements, rest_to_lilypond(gap))
-    end
-
-    -- Add the note or chord
-    table.insert(music_elements, note_group_to_lilypond(group))
-
-    -- Update current time to end of this note
-    current_time = note_time + group[1].duration
+  local signature = song.meter and song.meter:time_signature() or common_time
+  local measure = signature:duration() * TICKS_PER_BEAT
+  local finish = 0
+  for _, chord in ipairs(chords) do
+    finish = math.max(finish, chord.finish)
   end
+  local length = math.ceil(finish / measure) * measure
 
-  return table.concat(music_elements, ' ')
+  local voices = {}
+  for i, voice in ipairs(make_voices(chords, length, song.key)) do
+    local measures = {}
+    for start = 0, length - measure, measure do
+      -- Only the first voice shows its rests.
+      table.insert(measures,
+        write_measure(voice, start, measure, i == 1 and 'r' or 's'))
+    end
+    voices[i] = table.concat(measures, ' |\n  ')
+  end
+  if #voices == 1 then return voices[1] end
+  return '<< { ' .. table.concat(voices, ' }\n  \\\\ { ') .. ' } >>'
 end
 
---- Generate a complete part for a single channel.
--- @param channel A Channel object
--- @param song The parent Song object
--- @param part_id Unique identifier for the part (used in variable names)
--- @return LilyPond part definition string
 --- Convert a number to a LilyPond-safe identifier (using letters).
 -- @param n A positive integer
 -- @return A string like "A", "B", ..., "Z", "AA", "AB", etc.
@@ -415,13 +578,35 @@ local function number_to_id(n)
   return result
 end
 
+--- The name of a part, before any two are told apart.
+local function part_name_of(channel, part_id)
+  return channel.part_name or
+         (channel.instrument and channel.instrument.name) or
+         ('Part ' .. part_id)
+end
+
+--- The first characters of a UTF-8 string, without cutting one in half.
+local function first_characters(text, count)
+  local finish = 0
+  for _ = 1, count do
+    local _, last = text:find('^[^\128-\191][\128-\191]*', finish + 1)
+    if not last then break end
+    finish = last
+  end
+  return text:sub(1, finish)
+end
+
+--- Generate a complete part for a single channel.
+-- @param channel A Channel object
+-- @param song The parent Song object
+-- @param part_id Unique identifier for the part (used in variable names)
+-- @return LilyPond part definition string
 part_to_lilypond = function(channel, song, part_id)
   local lines = {}
 
-  local part_name = channel.part_name or
-                    (channel.instrument and channel.instrument.name) or
-                    ('Part ' .. part_id)
-  local short_name = channel.short_name or part_name:sub(1, 3) .. '.'
+  local part_name = part_name_of(channel, part_id)
+  local short_name = channel.short_name
+    or first_characters(part_name, 3) .. '.'
 
   -- Music variable - use letter-based ID to avoid LilyPond parsing issues
   local safe_id = number_to_id(part_id)
@@ -441,8 +626,8 @@ part_to_lilypond = function(channel, song, part_id)
 
   -- Staff definition
   table.insert(lines, 'part' .. safe_id .. 'Staff = \\new Staff \\with {')
-  table.insert(lines, compat.format('  instrumentName = "%s"', part_name))
-  table.insert(lines, compat.format('  shortInstrumentName = "%s"', short_name))
+  table.insert(lines, '  instrumentName = ' .. quote(part_name))
+  table.insert(lines, '  shortInstrumentName = ' .. quote(short_name))
   table.insert(lines, '} { \\' .. var_name .. ' }')
 
   return table.concat(lines, '\n')
@@ -507,7 +692,8 @@ end
 --- Convert a Song to a table of LilyPond engravings.
 -- Returns a table containing the conductor's score and individual part scores.
 -- @param song A Song object
--- @return Table mapping part names to LilyPond content strings
+-- @return Table mapping part names to LilyPond content strings. A name already
+-- taken, by an earlier part or by "Conductor", gets a number: "Violin 2".
 -- @usage
 -- local engravings = song:tolilypond()
 -- -- engravings["Conductor"] contains the full score
@@ -519,11 +705,19 @@ tolilypond = function(song)
   result["Conductor"] = conductor_score_to_lilypond(song)
 
   -- Generate individual parts
+  local is_part_name = {}
   for i, channel in ipairs(song.channels) do
-    local part_name = channel.part_name or
-                      (channel.instrument and channel.instrument.name) or
-                      ('Part ' .. i)
-    result[part_name] = standalone_part_to_lilypond(channel, song, i)
+    is_part_name[part_name_of(channel, i)] = true
+  end
+  for i, channel in ipairs(song.channels) do
+    local base_name = part_name_of(channel, i)
+    local name = base_name
+    local number = 2
+    while result[name] or (name ~= base_name and is_part_name[name]) do
+      name = base_name .. ' ' .. number
+      number = number + 1
+    end
+    result[name] = standalone_part_to_lilypond(channel, song, i)
   end
 
   return result

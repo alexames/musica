@@ -75,10 +75,10 @@ Tempo = class 'Tempo' {
   describe = function(self)
     if self.marking then
       return compat.format(
-        '%s (%d BPM)',
+        '%s (%.10g BPM)',
         self.marking:gsub('^%l', string.upper), self.bpm)
     else
-      return compat.format('%d BPM', self.bpm)
+      return compat.format('%.10g BPM', self.bpm)
     end
   end,
 
