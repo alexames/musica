@@ -1,30 +1,20 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
+--- Songs, and their conversion to MIDI and LilyPond.
+-- @module musica.song
+
 local channel = require 'musica.channel'
-local chord = require 'musica.chord'
-local figure = require 'musica.figure'
 local lilypond = require 'musica.lilypond'
 local llx = require 'llx'
-local meter = require 'musica.meter'
-local midi = require 'lua-midi'
-local note = require 'musica.note'
+local midi_conversion = require 'musica.midi_conversion'
 local tostringf_module = require 'llx.tostringf'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
 local Channel = channel.Channel
-local Chord = chord.Chord
 local class = llx.class
-local Figure = figure.Figure
-local FigureInstance = channel.FigureInstance
-local Meter = meter.Meter
-local Note = note.Note
-local isinstance = llx.isinstance
-local tointeger = llx.tointeger
 local tostringf = tostringf_module.tostringf
 local styles = tostringf_module.styles
-
-local MIDI_VOLUME_MAX = 127.0
 
 -- Should we annotate which section you're in?
 --   * Introduction https://en.wikipedia.org/wiki/Introduction_(music)
@@ -37,6 +27,9 @@ local MIDI_VOLUME_MAX = 127.0
 --   * Coda https://en.wikipedia.org/wiki/Coda_(music)
 --   * Bridge https://en.wikipedia.org/wiki/Bridge_(music)
 
+--- A piece of music: channels, and what is needed to print or play them.
+-- `tempo` is a Tempo, `meter` a Meter or TimeSignature, and `key` a Scale. Each
+-- may instead be a Timeline of them, when it changes during the song.
 Song = class 'Song' {
   __init = function(self, args)
     self.channels = args and args.channels or llx.List{}
@@ -48,132 +41,29 @@ Song = class 'Song' {
     self.opus = args and args.opus or nil
     self.dedication = args and args.dedication or nil
     self.copyright = args and args.copyright or nil
+    -- Each may be a Timeline, when it changes during the song.
     self.tempo = args and args.tempo or nil
     self.meter = args and args.meter or nil
     self.key = args and args.key or nil
     if args and args.midi_file then
-      self:_song_from_midi_file(args.midi_file)
+      midi_conversion.add_midi_file_to_song(self, args.midi_file)
     end
   end,
 
-  _song_from_midi_file = function(self, midi_file)
-    local instrument_channel_map = {}
-    local current_instrument = midi.instrument.acoustic_grand
-    for i, track in ipairs(midi_file.tracks) do
-      -- Pending notes store raw data until duration is known.
-      local pending_notes = {}
-      local time_in_ticks = 0
-      local function finish_pending(note_number, end_ticks)
-        local pending = pending_notes[note_number]
-        if not pending then return end
-        local duration =
-          (end_ticks / midi_file.ticks) - pending.time
-        if duration < 0.0625 then
-          duration = 0.0625
-        end
-        pending.figure.notes:insert(Note{
-          pitch = pending.pitch,
-          time = pending.time,
-          duration = duration,
-          volume = pending.volume,
-        })
-        pending_notes[note_number] = nil
-      end
-      for j, event in ipairs(track.events) do
-        time_in_ticks = time_in_ticks + event.time_delta
-        if isinstance(event, midi.event.NoteEndEvent) then
-          assert(
-            pending_notes[event.note_number],
-            'encountered NoteEndEvent without'
-              .. ' corresponding NoteBeginEvent')
-          finish_pending(event.note_number, time_in_ticks)
-        elseif isinstance(event, midi.event.NoteBeginEvent) then
-          if event.velocity == 0 then
-            finish_pending(event.note_number, time_in_ticks)
-          else
-            -- Finish any existing note on this pitch
-            -- (handles overlapping notes / re-triggers)
-            finish_pending(event.note_number, time_in_ticks)
-            local channel =
-              instrument_channel_map[current_instrument]
-            if not channel then
-              channel = self:make_channel(current_instrument)
-              channel.figure_instances:insert(
-                FigureInstance(0, Figure{}))
-              instrument_channel_map[current_instrument] =
-                channel
-            end
-            pending_notes[event.note_number] = {
-              -- A number: MIDI does not say how a pitch is spelled.
-              pitch = event.note_number,
-              time = time_in_ticks / midi_file.ticks,
-              volume = event.velocity / MIDI_VOLUME_MAX,
-              figure =
-                assert(channel.figure_instances[1].figure),
-            }
-          end
-        elseif isinstance(event,
-            midi.event.ProgramChangeEvent) then
-          current_instrument =
-            midi.instrument[event.new_program_number]
-        end
-      end
-      -- Finish any notes that never received a note-off
-      local track_end_ticks = time_in_ticks
-      for note_number in pairs(pending_notes) do
-        finish_pending(note_number, track_end_ticks)
-      end
-    end
-  end,
-
-  make_channel = function(self, instrument)
-    local channel = Channel(instrument)
+  --- Adds a Channel to the Song.
+  -- @param instrument An instrument from lua-midi
+  -- @tparam[opt] table args As for Channel
+  -- @treturn Channel
+  make_channel = function(self, instrument, args)
+    local channel = Channel(instrument, args)
     self.channels:insert(channel)
     return channel
   end,
 
+  --- Convert the Song to a MIDI file.
+  -- @treturn MidiFile
   __tomidifile = function(self)
-    local midi_file = midi.MidiFile()
-    for i, song_track in ipairs(self.channels) do
-      local events = llx.List{}
-
-      -- Gather events
-      local channel = i - 1 -- not sure if this is correct?
-      for j, figure_instance in ipairs(song_track.figure_instances) do
-        for k, adjusted_note in figure_instance:time_adjusted_notes() do
-          local note_number = tointeger(adjusted_note.pitch)
-          local volume_int = tointeger(adjusted_note.volume * MIDI_VOLUME_MAX)
-          local note_begin = midi.event.NoteBeginEvent(
-            0, channel, note_number, volume_int)
-          local note_end = midi.event.NoteEndEvent(
-            0, channel, note_number, volume_int)
-          note_begin.time = adjusted_note.time
-          note_end.time = adjusted_note:finish()
-          events:insert(note_begin)
-          events:insert(note_end)
-        end
-      end
-
-      events = events:sort(function(a, b) return a.time < b.time end)
-
-      local midi_track = midi.Track()
-      midi_file.tracks:insert(midi_track)
-      midi_track.events:insert(midi.event.ProgramChangeEvent(
-        0, channel, song_track.instrument.value))
-      -- Compute time deltas from absolute tick positions to avoid
-      -- accumulating rounding errors across events.
-      local previous_tick = 0
-      for j, event in ipairs(events) do
-        local current_tick =
-          math.floor(event.time * midi_file.ticks + 0.5)
-        event.time_delta = current_tick - previous_tick
-        previous_tick = current_tick
-        midi_track.events:insert(event)
-      end
-      midi_track.events:insert(
-          midi.event.EndOfTrackEvent(0, {}))
-    end
-    return midi_file
+    return midi_conversion.song_to_midi_file(self)
   end,
 
   __tostringf = function(self, formatter)

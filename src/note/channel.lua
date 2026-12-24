@@ -1,5 +1,8 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
+--- Channels: the parts of a song.
+-- @module musica.channel
+
 local figure = require 'musica.figure'
 local llx = require 'llx'
 local compat = require 'llx.compat'
@@ -49,6 +52,9 @@ FigureInstance = class 'FigureInstance' {
   end,
 }
 
+--- A part: an instrument and the figures it plays.
+-- `args.percussion` makes it a drum part. `args.midi_channel`, from 0 to 15,
+-- fixes its MIDI channel; otherwise MIDI export chooses one.
 Channel = class 'Channel' {
   __init = function(self, instrument, args)
     self.instrument = instrument
@@ -60,6 +66,8 @@ Channel = class 'Channel' {
     self.clef = args.clef or nil  -- e.g., 'treble', 'bass', 'alto', 'tenor'
     -- For transposing instruments
     self.transposition = args.transposition or nil
+    self.percussion = args.percussion or false
+    self.midi_channel = args.midi_channel or nil
   end,
 
   __eq = function(self, other)
@@ -69,6 +77,8 @@ Channel = class 'Channel' {
            and self.short_name == other.short_name
            and self.clef == other.clef
            and self.transposition == other.transposition
+           and self.percussion == other.percussion
+           and self.midi_channel == other.midi_channel
   end,
 
   __tostringf = function(self, formatter)

@@ -12,6 +12,7 @@ local scale_module = require 'musica.scale'
 local song_module = require 'musica.song'
 local tempo_module = require 'musica.tempo'
 local time_signature_module = require 'musica.time_signature'
+local timeline_module = require 'musica.timeline'
 
 local Channel = channel_module.Channel
 local Figure = figure_module.Figure
@@ -25,6 +26,7 @@ local Scale = scale_module.Scale
 local Song = song_module.Song
 local Tempo = tempo_module.Tempo
 local TimeSignature = time_signature_module.TimeSignature
+local Timeline = timeline_module.Timeline
 local main_file = llx.main_file
 
 _ENV = unit.create_test_env(_ENV)
@@ -151,6 +153,13 @@ describe('LilyPond pitches', function()
   it('should write a MIDI note number', function()
     expect(lilypond.pitch_to_lilypond(60)).to.be_equal_to("c'")
     expect(lilypond.pitch_to_lilypond(61)).to.be_equal_to("cis'")
+    expect(lilypond.pitch_to_lilypond(60.0,
+      Scale{tonic=Pitch.c4, mode=Mode.major})).to.be_equal_to("c'")
+  end)
+
+  it('should respell what LilyPond cannot write', function()
+    expect(lilypond.pitch_to_lilypond(Pitch.c4 + PitchInterval{
+      number=0, semitone_interval=3})).to.be_equal_to("dis'")
   end)
 
   it('should spell a number as the key does', function()
@@ -166,7 +175,7 @@ describe('LilyPond rhythms', function()
     local cases = {
       {4, "c'1"}, {1, "c'4"}, {0.0625, "c'64"}, {1.5, "c'4."},
       {3.5, "c'2.."}, {2.5, "c'2~ c'8"}, {5, "c'1~ c'4"},
-      {1/3, "c'4*1/3"},
+      {1/3, "c'16*4/3"},
     }
     for _, case in ipairs(cases) do
       expect(lilypond.note_to_lilypond(
@@ -213,6 +222,120 @@ describe('LilyPond rhythms', function()
         '\\tuplet ' .. count .. '/4 { ' .. ("c'16 "):rep(count)
           .. "} d'2.")
     end
+  end)
+
+  local function run(count, length, gate, args)
+    local notes = {}
+    for i = 0, count - 1 do
+      notes[i + 1] = Note{pitch=Pitch.c4, time=i * length,
+                          duration=length * gate}
+    end
+    return music_of(notes, args)
+  end
+
+  it('should write short and overlapping playing at full length', function()
+    local triplets = ("\\tuplet 3/2 { c'8 c'8 c'8 } "):rep(4):sub(1, -2)
+    for _, gate in ipairs{0.9, 0.95, 1.04} do
+      expect(run(4, 1, gate)).to.be_equal_to("c'4 c'4 c'4 c'4")
+      expect(run(12, 1 / 3, gate)).to.be_equal_to(triplets)
+    end
+    expect(run(4, 1, 0.5)).to.be_equal_to(
+      ("c'8 r8 "):rep(4):sub(1, -2))
+  end)
+
+  it('should read tuplets rounded to 96 ticks a beat', function()
+    for _, count in ipairs{3, 5, 6, 7, 9} do
+      local exact, rounded = {}, {}
+      for i = 0, count * 4 - 1 do
+        local function tick(n) return math.floor(n * 96 / count + 0.5) / 96 end
+        exact[i + 1] = Note{pitch=60, time=i / count, duration=1 / count}
+        rounded[i + 1] = Note{pitch=60, time=tick(i),
+                              duration=tick(i + 1) - tick(i)}
+      end
+      expect(music_of(rounded)).to.be_equal_to(music_of(exact))
+    end
+  end)
+
+  it('should write a septuplet that starts off the beat', function()
+    local notes = {}
+    for i = 0, 6 do
+      notes[i + 1] = Note{pitch=60, time=0.5 + i / 7, duration=1 / 7}
+    end
+    expect(read_music(music_of(notes), 4))
+      .to.be_equal_to(expected_reading(notes))
+  end)
+
+  it('should gather a chord played unevenly', function()
+    expect(music_of{
+      Note{pitch=60, time=0.03, duration=1},
+      Note{pitch=64, time=0, duration=0.95},
+      Note{pitch=67, time=0.05, duration=0.9},
+      Note{pitch=60, time=1.02, duration=3},
+    }).to.be_equal_to("<c' e' g'>4 c'2.")
+  end)
+
+  it('should keep exact beats around an uneven note', function()
+    local notes = List{}
+    for i = 0, 4 do
+      notes:insert(Note{pitch=60 + i, time=i / 5, duration=1 / 5})
+    end
+    for i = 0, 23 do
+      notes:insert(Note{pitch=40 + i, time=1 + i / 24, duration=1 / 24})
+    end
+    local exact = music_of(notes, {meter=meter_of(2, 4)})
+    notes:insert(Note{pitch=72, time=3.97, duration=1})
+    local music = music_of(notes, {meter=meter_of(2, 4)})
+    expect(music:sub(1, #exact)).to.be_equal_to(exact)
+  end)
+
+  it('should start with a change just after the start', function()
+    local song = song_of({Note{pitch=60, time=0, duration=4}}, {
+      tempo=Timeline{{0, Tempo(120)}, {1 / 960, Tempo(60)}},
+      key=Timeline{{1 / 960, Scale{tonic=Pitch.d4, mode=Mode.major}}}})
+    local part = lilypond.part_to_lilypond(song.channels[1], song, 1)
+    expect(part:find('4 = 60', 1, true)).to_not.be_nil()
+    expect(part:find('4 = 120', 1, true)).to.be_nil()
+    expect(part:find('\\key d', 1, true)).to_not.be_nil()
+  end)
+
+  it('should write a meter change at any time', function()
+    for _, time in ipairs{4 / 3, 1.2, 4.05, 2 / 7} do
+      local song = song_of({Note{pitch=60, time=0, duration=12}},
+        {meter=Timeline{{0, meter_of(4, 4)}, {time, meter_of(3, 4)}}})
+      expect(lilypond.part_to_lilypond(song.channels[1], song, 1)
+        :find('\\time 3/4', 1, true)).to_not.be_nil()
+    end
+  end)
+
+  it('should write uneven playing plainly', function()
+    local state = 5
+    local function jitter(size)
+      state = state * 48271 % 2147483647
+      return (state / 2147483647 * 2 - 1) * size
+    end
+    local chords, eighths = {}, {}
+    for i = 0, 7 do
+      for _, pitch in ipairs{60, 64, 67} do
+        table.insert(chords, Note{pitch=pitch,
+          time=math.max(0, i + jitter(0.05)), duration=1 + jitter(0.05)})
+      end
+      table.insert(eighths, Note{pitch=60,
+        time=math.max(0, i / 2 + jitter(0.03)), duration=0.5 + jitter(0.05)})
+    end
+    local measure = ("<c' e' g'>4 "):rep(4):sub(1, -2)
+    expect(music_of(chords)).to.be_equal_to(measure .. ' |\n  ' .. measure)
+    expect(music_of(eighths)).to.be_equal_to(("c'8 "):rep(8):sub(1, -2))
+  end)
+
+  it('should write notes shorter than a sixty-fourth', function()
+    expect(run(32, 1 / 32, 1, {meter=meter_of(1, 4)}))
+      .to.be_equal_to(("c'128 "):rep(32):sub(1, -2))
+  end)
+
+  it('should not take much longer for a long song', function()
+    local start = os.clock()
+    run(16000, 0.25, 1)
+    expect(os.clock() - start).to.be_less_than(8)
   end)
 
   it('should tie a note across a bar line', function()
@@ -266,7 +389,9 @@ describe('LilyPond rhythms', function()
       local signature = signatures[random(#signatures)]
       local notes = List{}
       for voice = 1, random(3) do
-        local time = 0
+        -- Some voices start their runs off the beat.
+        local time = (random(4) - 1) / 4
+        local offset = time
         for _ = 1, 6 + random(6) do
           -- A run of one step fills whole beats, as music does.
           local step = steps[random(#steps)]
@@ -274,14 +399,14 @@ describe('LilyPond rhythms', function()
           while step * count % 1 > 1e-9 and 1 - step * count % 1 > 1e-9 do
             count = count + 1
           end
-          for i = 0, count - 1 do
-            if random(4) > 1 then
+          if random(4) > 1 then
+            for i = 0, count - 1 do
               notes:insert(Note{pitch=Pitch{midi_index=40 + voice * 12
                   + random(12)},
                 time=time + i * step, duration=step})
             end
           end
-          time = math.floor(time + count * step + 0.5)
+          time = math.floor(time - offset + count * step + 0.5) + offset
         end
       end
       if #notes > 0 then
@@ -298,6 +423,8 @@ describe('LilyPond signatures and headers', function()
   it('should write the denominator of the meter', function()
     expect(lilypond.meter_to_lilypond(meter_of(6, 8)))
       .to.be_equal_to('\\time 6/8')
+    expect(lilypond.meter_to_lilypond(
+      TimeSignature{numerator=7, denominator=8})).to.be_equal_to('\\time 7/8')
     expect(lilypond.meter_to_lilypond(nil)).to.be_equal_to('\\time 4/4')
   end)
 
@@ -325,6 +452,8 @@ describe('LilyPond signatures and headers', function()
   it('should round a tempo to whole beats', function()
     expect(lilypond.tempo_to_lilypond(Tempo(92.5)))
       .to.be_equal_to('\\tempo 4 = 93')
+    expect(lilypond.tempo_to_lilypond(Tempo(0.4)))
+      .to.be_equal_to('\\tempo 4 = 1')
     expect(lilypond.tempo_to_lilypond(Tempo{marking='andante'}))
       .to.be_equal_to('\\tempo "Andante" 4 = 92')
   end)
@@ -348,6 +477,56 @@ describe('LilyPond signatures and headers', function()
     expect(song:tolilypond().Conductor
       :find('shortInstrumentName = "Fl\195\182."', 1, true))
       .to_not.be_nil()
+  end)
+end)
+
+describe('LilyPond changes', function()
+  it('should measure by the meter in force', function()
+    local meter = Timeline{{0, meter_of(3, 4)}, {3, meter_of(2, 4)}}
+    expect(music_of({Note{pitch=Pitch.c4, duration=7}}, {meter=meter}))
+      .to.be_equal_to("c'2.~ |\n  c'2~ |\n  c'2")
+  end)
+
+  it('should shorten a measure that a new meter interrupts', function()
+    local meter = Timeline{{0, meter_of(4, 4)}, {2, meter_of(3, 4)}}
+    local song = song_of({Note{pitch=Pitch.c4, duration=5}}, {meter=meter})
+    expect(lilypond.channel_to_lilypond(song.channels[1], song))
+      .to.be_equal_to("c'2~ |\n  c'2.")
+    local part = lilypond.part_to_lilypond(song.channels[1], song, 1)
+    expect(part:find('  \\time 2/4\n', 1, true)).to_not.be_nil()
+    expect(part:find('partAChanges = { s4*2/1 \\time 3/4 s4*3/1 }', 1, true))
+      .to_not.be_nil()
+  end)
+
+  it('should write tempo and key changes at their times', function()
+    local song = song_of({Note{pitch=61, time=0, duration=4},
+                          Note{pitch=61, time=4, duration=4}}, {
+      tempo=Timeline{{0, Tempo(100)}, {2.5, Tempo(80)}},
+      key=Timeline{{0, Scale{tonic=Pitch.d4, mode=Mode.major}},
+                   {4, Scale{tonic=Pitch.aflat4, mode=Mode.major}}},
+    })
+    local part = lilypond.part_to_lilypond(song.channels[1], song, 1)
+    local function has(text)
+      expect(part:find(text, 1, true)).to_not.be_nil()
+    end
+    has('  \\key d \\major\n')
+    has('  \\tempo 4 = 100\n')
+    has('{ s4*5/2 \\tempo 4 = 80 s4*3/2 \\key aes \\major s4*4/1 }')
+    has('<< \\partAChanges \\partAMusic >>')
+    has("cis'1 |\n  des'1")
+  end)
+
+  it('should fill every channel to the end of the song', function()
+    local song = Song()
+    song.channels = List{
+      channel_of{Note{pitch=60, time=4, duration=4}},
+      channel_of{Note{pitch=60, time=0, duration=4}},
+      channel_of{},
+    }
+    expect(lilypond.channel_to_lilypond(song.channels[2], song))
+      .to.be_equal_to("c'1 |\n  R1")
+    expect(lilypond.channel_to_lilypond(song.channels[3], song))
+      .to.be_equal_to("R1 |\n  R1")
   end)
 end)
 
