@@ -261,6 +261,18 @@ describe('Song MIDI import', function()
       .to.be_equal_to('1 3, 4 1')
   end)
 
+  it('should recover legato notes whose ends come late', function()
+    local song = Song{midi_file=file_of{
+      {0, on(0, 60)}, {480, on(0, 60)}, {480, off(0, 60)},
+      {960, on(0, 60)}, {960, off(0, 60)}, {1440, on(0, 62)},
+      {1920, off(0, 62)}}}
+    local found = {}
+    for i, note in ipairs(notes_of(song.channels[1])) do
+      found[i] = string.format('%.0f %.0f', note.time, note.duration)
+    end
+    expect(table.concat(found, ', ')).to.be_equal_to('0 1, 1 1, 2 2, 3 1')
+  end)
+
   it('should fit parts by instrument when turns do not', function()
     local song = Song()
     local function add(program, time)
