@@ -293,6 +293,53 @@ describe('PitchTest', function()
       .to.be_equal_to(Pitch.c4)
   end)
 
+  it('should subtract an interval into another octave', function()
+    expect(Pitch.c4 - PitchInterval.octave).to.be_equal_to(Pitch.c3)
+    expect(Pitch.c4 - PitchInterval.minor_third).to.be_equal_to(Pitch.a3)
+    expect(Pitch.g6 - PitchInterval.perfect_fifth).to.be_equal_to(Pitch.c6)
+  end)
+
+  it('should undo adding an interval by subtracting it', function()
+    local intervals = {
+      PitchInterval.unison, PitchInterval.minor_second,
+      PitchInterval.augmented_fourth, PitchInterval.diminished_seventh,
+      PitchInterval.octave, PitchInterval.octave * 2,
+      Pitch.c4 - Pitch.a4,
+    }
+    for index = 0, 127 do
+      local pitch = Pitch{midi_index=index}
+      for _, interval in ipairs(intervals) do
+        expect(pitch + interval - interval).to.be_equal_to(pitch)
+        expect(pitch - interval + interval).to.be_equal_to(pitch)
+      end
+    end
+  end)
+
+  it('should accept a pitch index alone', function()
+    expect(Pitch{pitch_index=60}).to.be_equal_to(Pitch.c4)
+    expect(Pitch{pitch_index=61}).to.be_equal_to(Pitch.csharp4)
+    expect(Pitch{pitch_index=11}).to.be_equal_to(Pitch{midi_index=11})
+  end)
+
+  it('should choose the octave nearest the pitch index', function()
+    expect(Pitch{pitch_class=PitchClass.C, pitch_index=72})
+      .to.be_equal_to(Pitch.c5)
+    expect(Pitch{pitch_class=PitchClass.C, pitch_index=71})
+      .to.be_equal_to(Pitch.cflat5)
+    expect(Pitch{pitch_class=PitchClass.B, pitch_index=60})
+      .to.be_equal_to(Pitch.bsharp3)
+  end)
+
+  it('should keep a given octave with a pitch index', function()
+    expect(Pitch{pitch_class=PitchClass.C, octave=4, pitch_index=62}
+      .accidentals).to.be_equal_to(2)
+  end)
+
+  it('should raise when nothing identifies the pitch', function()
+    expect(function() Pitch{} end).to.throw()
+    expect(function() Pitch{octave=4} end).to.throw()
+  end)
+
   it('should convert c4 to string and back to same pitch', function()
     expect(tovalue(tostring(Pitch.c4))).to.be_equal_to(Pitch.c4)
   end)

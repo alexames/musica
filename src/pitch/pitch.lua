@@ -59,12 +59,13 @@ Pitch = class 'Pitch' {
   -- @tparam Pitch self
   -- @tparam table args Table with construction parameters
   -- @tparam[opt] PitchClass args.pitch_class PitchClass (A-G)
-  -- @tparam[opt=4] number args.octave Octave number
-  -- (default: 4 for middle octave)
+  -- @tparam[opt=4] number args.octave Octave number (default: 4 for middle
+  -- octave, or the octave nearest args.pitch_index)
   -- @tparam[opt=0] number args.accidentals Number of
   -- semitones sharp (+) or flat (-)
-  -- @tparam[opt] number args.pitch_index Absolute pitch as
-  -- integer (alternative to above)
+  -- @tparam[opt] number args.pitch_index Absolute pitch as an integer. With
+  -- args.pitch_class, spells that pitch from that class; alone, the same as
+  -- args.midi_index
   -- @tparam[opt] number args.midi_index MIDI note number (alternative, 0-127)
   -- @usage
   -- local c4 = Pitch{pitch_class=PitchClass.C, octave=4}
@@ -72,10 +73,13 @@ Pitch = class 'Pitch' {
   -- local from_midi = Pitch{midi_index=60}  -- Middle C
   __init = function(self, args)
     local pitch_class = args.pitch_class
-    local octave = args.octave or middle_octave
+    local octave = args.octave
     local accidentals = args.accidentals or 0
     local pitch_index = args.pitch_index
     local midi_index = args.midi_index
+    if pitch_index and not pitch_class then
+      midi_index = pitch_index
+    end
     if midi_index then
       local pitch_classes = {
         [0] = PitchClass.C, PitchClass.C,
@@ -91,6 +95,18 @@ Pitch = class 'Pitch' {
       -- Octave is calculated from C (C-based octave numbering)
       octave = compat.floordiv(
           midi_index - lowest_pitch_indices[PitchClass.C], 12)
+    end
+    if not pitch_class then
+      error('Pitch requires a pitch_class, a pitch_index or a midi_index', 2)
+    end
+    if not octave then
+      if pitch_index then
+        -- The octave whose natural is nearest, so the accidentals are least.
+        octave = math.floor(
+          (pitch_index - lowest_pitch_indices[pitch_class]) / 12 + 0.5)
+      else
+        octave = middle_octave
+      end
     end
     self.pitch_class = pitch_class
     self.octave = octave
@@ -227,6 +243,7 @@ Pitch = class 'Pitch' {
           - other.number - 1) / 7)
       local pitch_index = tointeger(self) - tointeger(other)
       return Pitch{pitch_class=pitch_class,
+                   octave=octave,
                    pitch_index=pitch_index}
     else
       error(
