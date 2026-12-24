@@ -203,6 +203,24 @@ local FindChordArgs = Schema{
   required={'scale', 'quality'},
 }
 
+-- Whether two qualities have the same intervals in semitones, however spelled.
+local function sounds_like(a, b)
+  local a_intervals, b_intervals = a.pitch_intervals, b.pitch_intervals
+  if #a_intervals ~= #b_intervals then return false end
+  for i = 1, #a_intervals do
+    if tointeger(a_intervals[i]) ~= tointeger(b_intervals[i]) then
+      return false
+    end
+  end
+  return true
+end
+
+--- Finds a chord of a quality among the chords of a scale.
+-- Chords match by sound: a scale without seven notes cannot spell every triad
+-- in thirds, so C E Ab in a whole-tone scale is an augmented triad.
+-- @tparam table args scale, quality, nth (from 0), direction, scale_indices
+-- (default 0, 2, 4) and max_octaves
+-- @treturn Chord The chord, or nil when there is none
 function find_chord(args)
   check_arguments{args=FindChordArgs}
   local scale = args.scale
@@ -224,7 +242,7 @@ function find_chord(args)
         end, relative_scale_indices)
       local test_quality = Quality{pitches=scale[absolute_scale_indices]}
 
-      if test_quality == quality then
+      if sounds_like(test_quality, quality) then
         if number_found == nth then
           return Chord{root=scale:to_pitch(root_scale_index),
                        quality=quality}

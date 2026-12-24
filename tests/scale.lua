@@ -364,6 +364,15 @@ describe('ScaleTest', function()
     end
   end)
 
+  it('should find an augmented triad on every whole tone', function()
+    local scale = Scale{tonic=Pitch.c4, mode=Mode.whole_tone}
+    for n = 0, 5 do
+      local chord = find_chord{
+        scale=scale, quality=Quality.augmented, nth=n}
+      expect(chord.root).to.be_equal_to(scale[n])
+    end
+  end)
+
   it('should spell a whole-tone scale without triple accidentals', function()
     local scale = Scale{tonic=Pitch.c4, mode=Mode.whole_tone}
     expect(scale:get_pitches()).to.be_equal_to(
@@ -373,7 +382,9 @@ describe('ScaleTest', function()
 
   it('should name the problem when asked about a non-pitch', function()
     local scale = Scale{tonic=Pitch.c4, mode=Mode.major}
-    expect(function() scale:contains('c4') end).to.throw()
+    local ok, message = pcall(function() return scale:contains('c4') end)
+    expect(ok).to.be_falsy()
+    expect(message:find('expected a Pitch', 1, true)).to_not.be_nil()
   end)
 
   it('should convert scale to string and back to same scale', function()
