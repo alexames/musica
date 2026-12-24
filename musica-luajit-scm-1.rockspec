@@ -29,8 +29,8 @@ The same sources as the musica rock, declared against LuaJIT 2.x.
 
 dependencies = {
    "luajit >= 2.0",
-   "llx-luajit >= 3.0",
-   "lua-midi-luajit >= 1.1",
+   "llx-luajit >= 4.0",
+   "lua-midi-luajit >= 1.3",
    -- NOTE: `lua-z3` is an OPTIONAL dependency, required only by the
    -- `musica.generation` submodule (Z3 constraint solving). It is not listed
    -- here because (a) the core library must install and load without it, and
