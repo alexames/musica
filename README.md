@@ -14,13 +14,72 @@ luarocks install --server=https://alexames.github.io/luarocks-repository musica
 
 ## Usage
 
+Pitches, chords and scales can be written by name or built from parts:
+
 ```lua
 local musica = require 'musica'
 
-local pitch = musica.Pitch('C4')
-local scale = musica.Scale(pitch, musica.Mode.MAJOR)
-local chord = musica.Chord(pitch, musica.Quality.MAJOR)
+local pitch = musica.Pitch('C4')               -- the same as musica.Pitch.c4
+local scale = musica.Scale{tonic=pitch, mode=musica.Mode.major}
+local chord = musica.Chord('Cmaj7')            -- or Chord{root=pitch, ...}
+
+assert(scale[4] == musica.Pitch.g4)            -- degrees count from 0
+assert(chord:inversion(1).bass == musica.Pitch.e4)
+assert(musica.chord_of_numeral(scale, 'V7'):symbol() == 'G7')
+assert(musica.identify_chord{64, 67, 72}:symbol() == 'C/E')
 ```
+
+Notes make up figures, and figures played by channels make up a song, which
+exports to MIDI and to [LilyPond](https://lilypond.org/) sheet music. Times are
+in beats, which are quarter notes:
+
+```lua
+local musica = require 'musica'
+local midi = require 'lua-midi'
+
+local melody = musica.Figure{duration=4, melody={
+  {pitch=musica.Pitch.c4, duration=1},
+  {pitch=musica.Pitch.e4, duration=1},
+  {pitch=musica.Pitch.g4, duration=2, volume=0.8},
+}}
+
+local song = musica.Song{
+  tempo=musica.Tempo(96),
+  meter=musica.TimeSignature{numerator=4, denominator=4},
+  key=musica.Scale{tonic=musica.Pitch.c4, mode=musica.Mode.major},
+}
+local piano = song:make_channel(midi.instrument.acoustic_grand)
+piano.figure_instances:insert(musica.FigureInstance(0, melody * 2))
+piano.figure_instances:insert(musica.FigureInstance(8, melody:transpose(5)))
+
+local midi_file = song:__tomidifile()          -- midi_file:write('song.mid')
+local sheet_music = song:tolilypond().Conductor
+```
+
+With [lua-z3](https://github.com/alexames/lua-z3), a generator writes melodies
+that keep to rules:
+
+```lua
+local musica = require 'musica'
+local generation = require 'musica.generation'
+
+local scale = musica.Scale{tonic=musica.Pitch.d4, mode=musica.Mode.dorian}
+local generator = generation.Generator{
+  seed=1,
+  context={num_notes=8},
+  rules={
+    generation.InScaleRule{scale=scale},
+    generation.StartOnPitchRule{pitch=musica.Pitch.d4},
+    generation.EndOnPitchRule{pitch=musica.Pitch.d4},
+    generation.MaxIntervalRule{max_semitones=5},
+    generation.TotalDurationRule{exact_total=8},
+  },
+}
+local figure = generator:generate_one()        -- nil if the rules conflict
+```
+
+What each submodule exports is also in `musica.modules`, where
+`musica.modules.figure.merge` says more than `musica.merge`.
 
 ## Dependencies
 
@@ -64,16 +123,18 @@ ldoc .
 ## Running Tests
 
 `tests/support/use_sources.lua` makes the tests load this checkout's sources
-rather than an installed musica. llx and lua-midi must be installed.
+rather than an installed musica. llx and lua-midi must be installed. In a POSIX
+shell, this runs them all:
 
 ```sh
 cd tests
-LUA_INIT=@support/use_sources.lua lua5.4 test_suite.lua
+export LUA_INIT=@support/use_sources.lua
+for f in test_*.lua; do lua5.4 "$f" || echo "$f failed"; done
 ```
 
-Each `test_*.lua` file runs the same way. `test_generator.lua` and
-`test_rules.lua` also need lua-z3. On Windows,
-`run_tests.ps1` runs everything, taking lua-z3 from a sibling checkout.
+`test_generator.lua` and `test_rules.lua` also need lua-z3, and fail without
+it. On Windows, `run_tests.ps1` runs everything, taking lua-z3 from a sibling
+checkout.
 
 ## License
 
