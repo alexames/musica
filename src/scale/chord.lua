@@ -1,7 +1,9 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
 --- Chord representation and operations.
--- A Chord consists of a root pitch and a quality (the pattern of intervals).
+-- A Chord consists of a root pitch and a quality (the pattern of intervals),
+-- and a voicing: the notes as they are played, which an inversion or another
+-- bass changes while the root and quality stay.
 -- Chords can be constructed from explicit pitches or from a root and quality.
 -- Supports inversions, arpeggiation, and pitch extraction.
 -- @module musica.chord
@@ -33,6 +35,9 @@ local Optional = llx.Optional
 local Pitch = pitch.Pitch
 local PitchInterval = pitch_interval.PitchInterval
 local Quality = quality.Quality
+local quality_of_symbol = quality.quality_of_symbol
+local read_pitch_class = pitch.read_pitch_class
+local tointeger = llx.tointeger
 local range = llx.functional.range
 local Schema = llx.Schema
 local Table = llx.Table
@@ -58,8 +63,9 @@ local ChordByRootQuality = Schema{
   properties={
     root={type=Pitch},
     quality={type=Quality},
+    voicing={type=List, items={type=PitchInterval}},
   },
-  required={'root', 'quality'},
+  required={'root'},
 }
 
 --- Combined schema for chord construction arguments.
@@ -70,7 +76,9 @@ local ChordArgs = Schema{
 
 --- Represents a musical chord.
 -- A chord is defined by its root pitch and quality (the pattern of intervals
--- that define the chord type, e.g., major, minor, diminished).
+-- that define the chord type, e.g., major, minor, diminished). Its `bass` is
+-- the lowest pitch, and `voicing` lists the intervals from the root to each
+-- pitch.
 -- @type Chord
 Chord = class 'Chord' {
   --- Creates a new Chord.
@@ -78,16 +86,20 @@ Chord = class 'Chord' {
   -- or from a root and quality.
   -- @function Chord:__init
   -- @tparam Chord self
-  -- @tparam table args Construction arguments
+  -- @tparam table|string args Construction arguments, or a chord symbol such as
+  -- "Cm7", as for parse_chord
   -- @tparam[opt] List args.pitches List of Pitch objects
   -- (derives root and quality)
   -- @tparam[opt] Pitch args.root Root Pitch of the chord
   -- @tparam[opt] Quality args.quality Quality defining the
   -- chord type (default: major)
+  -- @tparam[opt] List args.voicing Intervals from the root to each pitch, the
+  -- lowest first (default: those of the quality)
   -- @usage
   -- local c_major = Chord{root=Pitch.c4, quality=Quality.major}
   -- local from_pitches = Chord{pitches=List{Pitch.c4, Pitch.e4, Pitch.g4}}
   __init = function(self, args)
+    if type(args) == 'string' then args = parse_chord(args) end
     check_arguments{self=Chord, args=ChordArgs}
     if args.pitches then
       local pitches = List(args.pitches)
@@ -98,6 +110,8 @@ Chord = class 'Chord' {
       self.root = args.root
       self.quality = args.quality or Quality.major
     end
+    self.voicing = args.voicing or self.quality.pitch_intervals
+    self.bass = self.root + self.voicing[1]
   end,
 
   --- Gets all pitches in the chord.
@@ -121,7 +135,7 @@ Chord = class 'Chord' {
   -- @treturn Pitch Pitch at that index
   to_pitch = function(self, chord_index)
     check_arguments{self=Chord, chord_index=Integer}
-    return self.root + self.quality[chord_index + 1]
+    return self.root + self.voicing[chord_index + 1]
   end,
 
   --- Converts multiple chord indices to pitches.
@@ -152,7 +166,7 @@ Chord = class 'Chord' {
                     extension_interval=Optional{PitchInterval}}
     local extension_interval = extension_interval or PitchInterval.octave
     return self.root + util.extended_index(chord_index,
-                                           self.quality.pitch_intervals,
+                                           self.voicing,
                                            extension_interval)
   end,
 
@@ -174,7 +188,8 @@ Chord = class 'Chord' {
   end,
 
   --- Creates an inversion of the chord.
-  -- An inversion moves the lowest n notes up by an octave.
+  -- An inversion moves the lowest n notes up by an octave. The root and quality
+  -- stay the same.
   -- @function Chord:inversion
   -- @tparam Chord self
   -- @tparam number n The inversion number
@@ -190,20 +205,48 @@ Chord = class 'Chord' {
                     n=Integer,
                     octave_interval=Optional{PitchInterval}}
     octave_interval = octave_interval or PitchInterval.octave
-    if n == 0 then
-      return Chord{root=self.root, quality=self.quality}
-    end
-
-    local inverted_intervals = List{}
     local length = compat.len(self)
-    for i=1, length do
+    local voicing = List{}
+    for i = 1, length do
       local index = n + i - 1
-      local octave_index = compat.floordiv(index, length)
-      local octave_offset = octave_interval * octave_index
-      inverted_intervals[i] = self.quality[index % length + 1] + octave_offset
+      voicing[i] = self.voicing[index % length + 1]
+        + octave_interval * compat.floordiv(index, length)
     end
-    return Chord{root=self.root + inverted_intervals[1],
-                 quality=Quality{pitch_intervals=inverted_intervals}}
+    -- In a chord wider than an octave, what was moved up can still be below
+    -- the new bass.
+    local bass = voicing[1]
+    if tointeger(octave_interval) > 0 then
+      for i = 2, length do
+        while voicing[i] <= bass do
+          voicing[i] = voicing[i] + octave_interval
+        end
+      end
+    end
+    table.sort(voicing)
+    return Chord{root=self.root, quality=self.quality, voicing=voicing}
+  end,
+
+  --- Moves the chord by an interval.
+  -- @tparam Chord self
+  -- @tparam PitchInterval|number interval An interval or a number of semitones
+  -- @treturn Chord
+  transpose = function(self, interval)
+    return Chord{root=self.root:transpose(interval), quality=self.quality,
+                 voicing=self.voicing}
+  end,
+
+  --- The chord symbol, such as "Cm7" or "C/E". parse_chord reads it.
+  -- It names the bass but not other notes added to the chord.
+  -- @tparam Chord self
+  -- @treturn string|nil nil when the quality has no name
+  symbol = function(self)
+    local quality_symbol = self.quality:symbol()
+    if not quality_symbol then return nil end
+    local result = self.root:class_name() .. quality_symbol
+    if tointeger(self.voicing[1]) % 12 ~= 0 then
+      result = result .. '/' .. self.bass:class_name()
+    end
+    return result
   end,
 
   --- Checks if the chord contains a specific pitch.
@@ -225,6 +268,7 @@ Chord = class 'Chord' {
     check_arguments{self=Chord, other=Chord}
     return self.root == other.root
            and self.quality == other.quality
+           and self.voicing == other.voicing
   end,
 
   __lt = function(self, other)
@@ -232,7 +276,15 @@ Chord = class 'Chord' {
     if self.root ~= other.root then
       return self.root < other.root
     end
-    return self.quality < other.quality
+    if self.quality ~= other.quality then
+      return self.quality < other.quality
+    end
+    for i = 1, math.min(#self.voicing, #other.voicing) do
+      if self.voicing[i] ~= other.voicing[i] then
+        return self.voicing[i] < other.voicing[i]
+      end
+    end
+    return #self.voicing < #other.voicing
   end,
 
   __le = function(self, other)
@@ -240,10 +292,11 @@ Chord = class 'Chord' {
   end,
 
   --- Combines chords or adds a bass note (slash chord).
+  -- The root and quality stay those of this chord.
   -- @function Chord:__div
   -- @tparam Chord self
   -- @tparam Pitch|Chord other A Pitch (for slash chord) or another Chord
-  -- @treturn Chord New Chord combining all pitches
+  -- @treturn Chord New Chord with all of the pitches
   -- @usage
   -- local c_over_g = c_major / Pitch.g3  -- C/G slash chord
   __div = function(self, other)
@@ -255,17 +308,19 @@ Chord = class 'Chord' {
       other_pitches = other:get_pitches()
     end
 
-    local pitches = self:get_pitches()
-    pitches = pitches .. other_pitches
-    table.sort(pitches)
-    return Chord{pitches=pitches}
+    local voicing = List(self.voicing)
+    for _, pitch in ipairs(other_pitches) do
+      voicing:insert(pitch - self.root)
+    end
+    table.sort(voicing)
+    return Chord{root=self.root, quality=self.quality, voicing=voicing}
   end,
 
   --- Returns the number of notes in the chord.
   -- @return Number of pitches
   __len = function(self)
     check_arguments{self=Chord}
-    return compat.len(self.quality)
+    return #self.voicing
   end,
 
   --- Allows indexing the chord to get pitches.
@@ -279,9 +334,47 @@ Chord = class 'Chord' {
   -- @return String like "Chord{root=Pitch.c4, quality=Quality.major}"
   __tostring = function(self)
     check_arguments{self=Chord}
+    if self.voicing ~= self.quality.pitch_intervals then
+      return compat.format('Chord{root=%s, quality=%s, voicing=%s}',
+                           self.root, self.quality, self.voicing)
+    end
     return compat.format('Chord{root=%s, quality=%s}', self.root, self.quality)
   end,
 }
+
+--- Reads a chord symbol such as "C", "F#m7b5" or "Bbmaj7/D".
+-- A bass that belongs to the chord makes an inversion. Any other goes below the
+-- root.
+-- @tparam string text
+-- @tparam[opt=4] number octave The octave of the root
+-- @treturn Chord
+function parse_chord(text, octave)
+  local body, bass_text = text:match('^(.+)/([A-G][^/]*)$')
+  body = body or text
+  local pitch_class, accidentals, symbol = read_pitch_class(body)
+  local quality = pitch_class and quality_of_symbol(symbol)
+  if not quality then
+    error('Cannot read the chord "' .. text .. '"', 2)
+  end
+  local root = Pitch{pitch_class=pitch_class, accidentals=accidentals,
+                     octave=octave}
+  local chord = Chord{root=root, quality=quality}
+  if not bass_text then return chord end
+
+  local bass_class, bass_accidentals, rest = read_pitch_class(bass_text)
+  if rest ~= '' then
+    error('Cannot read the chord "' .. text .. '"', 2)
+  end
+  local bass = Pitch{pitch_class=bass_class, accidentals=bass_accidentals,
+                     octave=root.octave}
+  for i, interval in ipairs(quality.pitch_intervals) do
+    if (tointeger(root) + tointeger(interval) - tointeger(bass)) % 12 == 0 then
+      return chord:inversion(i - 1)
+    end
+  end
+  while bass > root do bass = bass - PitchInterval.octave end
+  return chord / bass
+end
 
 --- Creates an arpeggiated figure from a chord.
 -- Generates a sequence of notes playing the chord tones in order.

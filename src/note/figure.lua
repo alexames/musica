@@ -49,6 +49,14 @@ Figure = class 'Figure' {
     return Figure{duration=self.duration, notes=map(transformation, self.notes)}
   end,
 
+  --- Returns a new Figure with every note moved by an interval.
+  -- @tparam Figure self
+  -- @tparam PitchInterval|number interval An interval or a number of semitones
+  -- @treturn Figure
+  transpose = function(self, interval)
+    return self:apply(function(note) return note:transpose(interval) end)
+  end,
+
   __add = function(self, other)
     return merge({self, other})
   end,

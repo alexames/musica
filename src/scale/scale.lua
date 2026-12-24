@@ -142,6 +142,14 @@ Scale = llx.class 'Scale' {
     return Scale{tonic=self.tonic, mode=mode}
   end,
 
+  --- Returns the same mode on a tonic moved by an interval.
+  -- @tparam Scale self
+  -- @tparam PitchInterval|number interval An interval or a number of semitones
+  -- @treturn Scale
+  transpose = function(self, interval)
+    return Scale{tonic=self.tonic:transpose(interval), mode=self.mode}
+  end,
+
   --- Whether every pitch of `other` belongs to the scale, in any octave.
   -- @function Scale:contains
   -- @tparam Scale self

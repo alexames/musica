@@ -19,6 +19,7 @@ return llx.contextlib.with(llx.lock_global_table(), function()
     require 'musica.drums',             -- No     | No
     require 'musica.dynamics',         -- No     | No
     require 'musica.figure',           -- Yes    | No
+    require 'musica.harmony',          -- Yes    | Yes
     require 'musica.instrument',       -- No     | No
     require 'musica.interval_quality', -- No     | No
     require 'musica.key_signature',    -- Yes    | Yes
