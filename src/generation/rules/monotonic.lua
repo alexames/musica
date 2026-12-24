@@ -3,7 +3,6 @@
 --- Rules for monotonic pitch movement (ascending/descending melodies).
 -- @module musica.generation.rules.monotonic
 
-local z3 = require 'z3'
 local llx = require 'llx'
 local compat = require 'llx.compat'
 local rule_module = require 'musica.generation.rule'
@@ -30,7 +29,10 @@ MonotonicPitchRule = class 'MonotonicPitchRule' : extends(Rule) {
   -- @tparam[opt='monotonic'] string args.name Rule name
   __init = function(self, args)
     args = args or {}
-    Rule.__init(self, {name = args.name or 'monotonic'})
+    Rule.__init(self, {
+      name = args.name or 'monotonic',
+      enabled = args.enabled,
+    })
     self.direction = args.direction or Direction.up
     self.strict = args.strict ~= false
   end,
@@ -105,10 +107,7 @@ MonotonicPitchRule = class 'MonotonicPitchRule' : extends(Rule) {
       end
     end
 
-    if #constraints == 0 then
-      return nil
-    end
-    return z3.And(compat.unpack(constraints))
+    return ctx:all(constraints)
   end,
 
   __tostring = function(self)

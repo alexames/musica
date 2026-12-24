@@ -5,7 +5,6 @@
 
 local llx = require 'llx'
 local compat = require 'llx.compat'
-local z3 = require 'z3'
 local rule_module = require 'musica.generation.rule'
 
 local _ENV, _M = llx.environment.create_module_environment()
@@ -25,7 +24,10 @@ MaxIntervalRule = class 'MaxIntervalRule' : extends(Rule) {
   -- @tparam number args.max_semitones Maximum allowed interval in semitones
   -- @tparam[opt='max_interval'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'max_interval'})
+    Rule.__init(self, {
+      name = args.name or 'max_interval',
+      enabled = args.enabled,
+    })
     self.max_semitones = args.max_semitones
   end,
 
@@ -70,10 +72,7 @@ MaxIntervalRule = class 'MaxIntervalRule' : extends(Rule) {
       constraints:insert(diff:le(max_val))
     end
 
-    if #constraints == 0 then
-      return nil
-    end
-    return z3.And(compat.unpack(constraints))
+    return ctx:all(constraints)
   end,
 
   __tostring = function(self)
@@ -93,7 +92,10 @@ ConjunctMotionRule = class 'ConjunctMotionRule' : extends(Rule) {
   -- @tparam[opt='conjunct_motion'] string args.name Rule name
   __init = function(self, args)
     args = args or {}
-    Rule.__init(self, {name = args.name or 'conjunct_motion'})
+    Rule.__init(self, {
+      name = args.name or 'conjunct_motion',
+      enabled = args.enabled,
+    })
     self.max_step = args.max_step or 2
   end,
 
@@ -136,10 +138,7 @@ ConjunctMotionRule = class 'ConjunctMotionRule' : extends(Rule) {
       constraints:insert(diff:le(max_val))
     end
 
-    if #constraints == 0 then
-      return nil
-    end
-    return z3.And(compat.unpack(constraints))
+    return ctx:all(constraints)
   end,
 
   __tostring = function(self)

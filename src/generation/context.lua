@@ -16,6 +16,7 @@ local compat = require 'llx.compat'
 local figure_module = require 'musica.figure'
 local note_module = require 'musica.note'
 local pitch_module = require 'musica.pitch'
+local rule_module = require 'musica.generation.rule'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
@@ -26,6 +27,21 @@ local tointeger = llx.tointeger
 local Figure = figure_module.Figure
 local Note = note_module.Note
 local Pitch = pitch_module.Pitch
+local TOLERANCE = rule_module.TOLERANCE
+
+--- Converts a real value to a whole number of units.
+local function quantize(value, precision, bound)
+  local nearest = math.floor(value * precision + 0.5)
+  if math.abs(nearest / precision - value) <= TOLERANCE then
+    return nearest
+  elseif bound == 'min' then
+    return math.ceil(value * precision)
+  elseif bound == 'max' then
+    return math.floor(value * precision)
+  end
+  error(compat.format('Generation: a precision of %s cannot express %s',
+    precision, value), 0)
+end
 
 --- Generation context for Z3 constraint solving.
 -- Manages Z3 variables for pitch, duration, and volume of each note position.
@@ -67,6 +83,9 @@ GenerationContext = class 'GenerationContext' {
       -- Pitch as integer (MIDI number)
       local pitch_var = self.z3_ctx:int_const(compat.format("pitch_%d", i))
       self.pitch_vars:insert(pitch_var)
+      -- MIDI has notes 0 to 127
+      self.solver:add(pitch_var:ge(self.z3_ctx:int_val(0)))
+      self.solver:add(pitch_var:le(self.z3_ctx:int_val(127)))
 
       -- Duration as integer (real duration * precision)
       local duration_var = self.z3_ctx:int_const(
@@ -172,6 +191,49 @@ GenerationContext = class 'GenerationContext' {
     self.solver:add(constraint)
   end,
 
+  --- Joins constraints that must all hold.
+  -- @tparam GenerationContext self
+  -- @tparam List constraints
+  -- @treturn z3.expr|nil The conjunction, or nil (no constraint) for none
+  all = function(self, constraints)
+    if #constraints < 2 then return constraints[1] end
+    return z3.And(compat.unpack(constraints))
+  end,
+
+  --- Joins constraints of which at least one must hold.
+  -- @tparam GenerationContext self
+  -- @tparam List constraints
+  -- @treturn z3.expr The disjunction, which nothing satisfies for none
+  any = function(self, constraints)
+    if #constraints == 0 then return self:never() end
+    if #constraints == 1 then return constraints[1] end
+    return z3.Or(compat.unpack(constraints))
+  end,
+
+  --- Returns a constraint that nothing satisfies.
+  -- @tparam GenerationContext self
+  -- @treturn z3.expr
+  never = function(self)
+    return self.z3_ctx:bool_val(false)
+  end,
+
+  --- Adds a constraint only if a solution remains with it.
+  -- @tparam GenerationContext self
+  -- @tparam z3.expr constraint
+  -- @treturn boolean true if it was added
+  prefer = function(self, constraint)
+    self.solver:push()
+    self.solver:add(constraint)
+    if self.solver:check() == 'sat' then
+      -- Added again below the push, so that push and pop stay in step.
+      self.solver:pop()
+      self.solver:add(constraint)
+      return true
+    end
+    self.solver:pop()
+    return false
+  end,
+
   --- Converts a Pitch to a Z3 integer value.
   -- @tparam GenerationContext self
   -- @tparam Pitch pitch The pitch to convert
@@ -207,10 +269,12 @@ GenerationContext = class 'GenerationContext' {
   --- Converts a real duration to a Z3 integer value.
   -- @tparam GenerationContext self
   -- @tparam number duration The real duration
+  -- @tparam[opt] string bound 'min' or 'max' for a limit, which may move
+  -- inward when the precision cannot express it
   -- @treturn z3.expr Z3 integer literal
-  duration_to_z3 = function(self, duration)
+  duration_to_z3 = function(self, duration, bound)
     return self.z3_ctx:int_val(
-      math.floor(duration * self.duration_precision + 0.5))
+      quantize(duration, self.duration_precision, bound))
   end,
 
   --- Converts a volume Z3 value to a real number.
@@ -224,9 +288,11 @@ GenerationContext = class 'GenerationContext' {
   --- Converts a real volume to a Z3 integer value.
   -- @tparam GenerationContext self
   -- @tparam number volume The real volume (0.0-1.0)
+  -- @tparam[opt] string bound As for duration_to_z3
   -- @treturn z3.expr Z3 integer literal
-  volume_to_z3 = function(self, volume)
-    return self.z3_ctx:int_val(math.floor(volume * self.volume_precision + 0.5))
+  volume_to_z3 = function(self, volume, bound)
+    return self.z3_ctx:int_val(
+      quantize(volume, self.volume_precision, bound))
   end,
 
   --- Builds a Figure from the current Z3 model.

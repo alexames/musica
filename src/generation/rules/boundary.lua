@@ -23,7 +23,10 @@ StartOnPitchRule = class 'StartOnPitchRule' : extends(Rule) {
   -- @tparam Pitch args.pitch The required starting pitch
   -- @tparam[opt='start_on_pitch'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'start_on_pitch'})
+    Rule.__init(self, {
+      name = args.name or 'start_on_pitch',
+      enabled = args.enabled,
+    })
     self.pitch = args.pitch
   end,
 
@@ -50,6 +53,7 @@ StartOnPitchRule = class 'StartOnPitchRule' : extends(Rule) {
   -- @treturn z3.expr Z3 constraint expression
   to_z3 = function(self, ctx)
     local first_pitch = ctx:pitch_at(1)
+    if not first_pitch then return ctx:never() end
     return first_pitch:eq(ctx:pitch_to_z3(self.pitch))
   end,
 
@@ -67,7 +71,10 @@ EndOnPitchRule = class 'EndOnPitchRule' : extends(Rule) {
   -- @tparam Pitch args.pitch The required ending pitch
   -- @tparam[opt='end_on_pitch'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'end_on_pitch'})
+    Rule.__init(self, {
+      name = args.name or 'end_on_pitch',
+      enabled = args.enabled,
+    })
     self.pitch = args.pitch
   end,
 
@@ -95,6 +102,7 @@ EndOnPitchRule = class 'EndOnPitchRule' : extends(Rule) {
   to_z3 = function(self, ctx)
     local pitch_vars = ctx:get_pitch_vars()
     local last_pitch = pitch_vars[#pitch_vars]
+    if not last_pitch then return ctx:never() end
     return last_pitch:eq(ctx:pitch_to_z3(self.pitch))
   end,
 

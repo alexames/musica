@@ -3,7 +3,6 @@
 --- Rule requiring all pitches to be in a given scale.
 -- @module musica.generation.rules.in_scale
 
-local z3 = require 'z3'
 local llx = require 'llx'
 local compat = require 'llx.compat'
 local rule_module = require 'musica.generation.rule'
@@ -28,7 +27,10 @@ InScaleRule = class 'InScaleRule' : extends(Rule) {
   -- @tparam Scale args.scale The scale to constrain pitches to
   -- @tparam[opt='in_scale'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'in_scale'})
+    Rule.__init(self, {
+      name = args.name or 'in_scale',
+      enabled = args.enabled,
+    })
     self.scale = args.scale
   end,
 
@@ -79,15 +81,10 @@ InScaleRule = class 'InScaleRule' : extends(Rule) {
         valid_options:insert(mod_expr:eq(z3_ctx:int_val(pc)))
       end
 
-      if #valid_options > 0 then
-        constraints:insert(z3.Or(compat.unpack(valid_options)))
-      end
+      constraints:insert(ctx:any(valid_options))
     end
 
-    if #constraints == 0 then
-      return nil
-    end
-    return z3.And(compat.unpack(constraints))
+    return ctx:all(constraints)
   end,
 
   __tostring = function(self)

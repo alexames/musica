@@ -5,7 +5,6 @@
 
 local llx = require 'llx'
 local compat = require 'llx.compat'
-local z3 = require 'z3'
 local rule_module = require 'musica.generation.rule'
 
 local _ENV, _M = llx.environment.create_module_environment()
@@ -14,6 +13,7 @@ local class = llx.class
 local List = llx.List
 
 local Rule = rule_module.Rule
+local TOLERANCE = rule_module.TOLERANCE
 
 --- Rule constraining durations to a specific range.
 -- @type DurationRangeRule
@@ -25,7 +25,10 @@ DurationRangeRule = class 'DurationRangeRule' : extends(Rule) {
   -- @tparam number args.max_duration Maximum allowed duration
   -- @tparam[opt='duration_range'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'duration_range'})
+    Rule.__init(self, {
+      name = args.name or 'duration_range',
+      enabled = args.enabled,
+    })
     self.min_duration = args.min_duration
     self.max_duration = args.max_duration
   end,
@@ -37,11 +40,11 @@ DurationRangeRule = class 'DurationRangeRule' : extends(Rule) {
   -- @treturn string|nil error message if validation fails
   validate = function(self, figure)
     for i, note in ipairs(figure.notes) do
-      if note.duration < self.min_duration then
+      if note.duration < self.min_duration - TOLERANCE then
         return false, compat.format('Note %d duration %.3f below minimum %.3f',
           i, note.duration, self.min_duration)
       end
-      if note.duration > self.max_duration then
+      if note.duration > self.max_duration + TOLERANCE then
         return false, compat.format('Note %d duration %.3f above maximum %.3f',
           i, note.duration, self.max_duration)
       end
@@ -55,18 +58,15 @@ DurationRangeRule = class 'DurationRangeRule' : extends(Rule) {
   -- @treturn z3.expr Z3 constraint expression
   to_z3 = function(self, ctx)
     local constraints = List{}
-    local min_z3 = ctx:duration_to_z3(self.min_duration)
-    local max_z3 = ctx:duration_to_z3(self.max_duration)
+    local min_z3 = ctx:duration_to_z3(self.min_duration, 'min')
+    local max_z3 = ctx:duration_to_z3(self.max_duration, 'max')
 
     for i, duration_var in ipairs(ctx:get_duration_vars()) do
       constraints:insert(duration_var:ge(min_z3))
       constraints:insert(duration_var:le(max_z3))
     end
 
-    if #constraints == 0 then
-      return nil
-    end
-    return z3.And(compat.unpack(constraints))
+    return ctx:all(constraints)
   end,
 
   __tostring = function(self)
@@ -87,7 +87,10 @@ TotalDurationRule = class 'TotalDurationRule' : extends(Rule) {
   -- duration (overrides min/max)
   -- @tparam[opt='total_duration'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'total_duration'})
+    Rule.__init(self, {
+      name = args.name or 'total_duration',
+      enabled = args.enabled,
+    })
     self.exact_total = args.exact_total
     self.min_total = args.min_total
     self.max_total = args.max_total
@@ -105,17 +108,16 @@ TotalDurationRule = class 'TotalDurationRule' : extends(Rule) {
     end
 
     if self.exact_total then
-      -- Allow small floating point tolerance
-      if math.abs(total - self.exact_total) > 0.001 then
+      if math.abs(total - self.exact_total) > TOLERANCE then
         return false, compat.format('Total duration %.3f != exact %.3f',
           total, self.exact_total)
       end
     else
-      if self.min_total and total < self.min_total then
+      if self.min_total and total < self.min_total - TOLERANCE then
         return false, compat.format('Total duration %.3f below minimum %.3f',
           total, self.min_total)
       end
-      if self.max_total and total > self.max_total then
+      if self.max_total and total > self.max_total + TOLERANCE then
         return false, compat.format('Total duration %.3f above maximum %.3f',
           total, self.max_total)
       end
@@ -129,13 +131,10 @@ TotalDurationRule = class 'TotalDurationRule' : extends(Rule) {
   -- @treturn z3.expr Z3 constraint expression
   to_z3 = function(self, ctx)
     local duration_vars = ctx:get_duration_vars()
-    if #duration_vars == 0 then
-      return nil
-    end
 
     -- Sum all duration variables
-    local sum = duration_vars[1]
-    for i = 2, #duration_vars do
+    local sum = ctx:int_val(0)
+    for i = 1, #duration_vars do
       sum = sum + duration_vars[i]
     end
 
@@ -146,21 +145,16 @@ TotalDurationRule = class 'TotalDurationRule' : extends(Rule) {
       constraints:insert(sum:eq(exact_z3))
     else
       if self.min_total then
-        local min_z3 = ctx:duration_to_z3(self.min_total)
+        local min_z3 = ctx:duration_to_z3(self.min_total, 'min')
         constraints:insert(sum:ge(min_z3))
       end
       if self.max_total then
-        local max_z3 = ctx:duration_to_z3(self.max_total)
+        local max_z3 = ctx:duration_to_z3(self.max_total, 'max')
         constraints:insert(sum:le(max_z3))
       end
     end
 
-    if #constraints == 0 then
-      return nil
-    elseif #constraints == 1 then
-      return constraints[1]
-    end
-    return z3.And(compat.unpack(constraints))
+    return ctx:all(constraints)
   end,
 
   __tostring = function(self)
@@ -183,7 +177,10 @@ FixedDurationRule = class 'FixedDurationRule' : extends(Rule) {
   -- @tparam number args.duration The required duration
   -- @tparam[opt='fixed_duration'] string args.name Rule name
   __init = function(self, args)
-    Rule.__init(self, {name = args.name or 'fixed_duration'})
+    Rule.__init(self, {
+      name = args.name or 'fixed_duration',
+      enabled = args.enabled,
+    })
     self.index = args.index
     self.duration = args.duration
   end,
@@ -194,13 +191,13 @@ FixedDurationRule = class 'FixedDurationRule' : extends(Rule) {
   -- @treturn boolean true if duration matches
   -- @treturn string|nil error message if validation fails
   validate = function(self, figure)
-    if self.index > #figure.notes then
+    if not figure.notes[self.index] then
       return false, compat.format(
         'Note index %d out of range (figure has %d notes)',
         self.index, #figure.notes)
     end
     local note = figure.notes[self.index]
-    if math.abs(note.duration - self.duration) > 0.001 then
+    if math.abs(note.duration - self.duration) > TOLERANCE then
       return false, compat.format('Note %d duration %.3f != required %.3f',
         self.index, note.duration, self.duration)
     end
@@ -214,7 +211,7 @@ FixedDurationRule = class 'FixedDurationRule' : extends(Rule) {
   to_z3 = function(self, ctx)
     local duration_var = ctx:duration_at(self.index)
     if not duration_var then
-      return nil
+      return ctx:never()
     end
     local duration_z3 = ctx:duration_to_z3(self.duration)
     return duration_var:eq(duration_z3)

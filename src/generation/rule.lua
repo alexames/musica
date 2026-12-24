@@ -12,10 +12,16 @@ local _ENV, _M = llx.environment.create_module_environment()
 
 local class = llx.class
 
+--- How far a duration or volume may be from what a rule asks for. Z3 works in
+-- whole units, a thousandth by default, so it cannot meet 1/3 exactly.
+TOLERANCE = 0.001
+
 --- Abstract base class for musical rules.
 -- Rules have two primary functions:
 -- 1. Validate a Figure to check if it satisfies the rule
 -- 2. Convert to Z3 constraints for use in generation
+-- The two must agree: a figure passes validate exactly when it satisfies the
+-- constraint.
 -- @type Rule
 Rule = class 'Rule' {
   --- Creates a new Rule.
@@ -43,7 +49,8 @@ Rule = class 'Rule' {
   -- Must be overridden in subclasses.
   -- @tparam Rule self
   -- @tparam GenerationContext ctx The generation context with Z3 variables
-  -- @treturn expr|nil Z3 constraint expression, or nil if no constraint
+  -- @treturn expr|nil Z3 constraint expression, or nil if every melody passes.
+  -- Return ctx:never() if none can.
   to_z3 = function(self, ctx)
     error('Rule:to_z3 must be overridden in subclass')
   end,
