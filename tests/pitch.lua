@@ -51,6 +51,11 @@ describe('PitchTest', function()
       Pitch{pitch_class=PitchClass.C, pitch_index=72})
   end)
 
+  it('should create pitch equal to c4 when constructed with pitch index only',
+  function()
+    expect(Pitch{pitch_index=60}).to.be_equal_to(Pitch.c4)
+  end)
+
   it('should create csharp4 when constructed with pitch index 73', function()
     expect(Pitch.csharp4).to.be_equal_to(
       Pitch{pitch_class=PitchClass.C, pitch_index=73})

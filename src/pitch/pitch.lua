@@ -76,6 +76,11 @@ Pitch = class 'Pitch' {
     local accidentals = args.accidentals or 0
     local pitch_index = args.pitch_index
     local midi_index = args.midi_index
+    -- A pitch_index without a pitch_class is an absolute MIDI-style number
+    -- (midi 60 = C4), so derive pitch class and octave from it.
+    if pitch_index and not pitch_class and not midi_index then
+      midi_index = pitch_index
+    end
     if midi_index then
       local pitch_classes = {
         [0] = PitchClass.C, PitchClass.C,
