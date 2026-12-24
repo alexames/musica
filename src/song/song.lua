@@ -8,7 +8,6 @@ local llx = require 'llx'
 local meter = require 'musica.meter'
 local midi = require 'lua-midi'
 local note = require 'musica.note'
-local pitch = require 'musica.pitch'
 local tostringf_module = require 'llx.tostringf'
 
 local _ENV, _M = llx.environment.create_module_environment()
@@ -20,7 +19,6 @@ local Figure = figure.Figure
 local FigureInstance = channel.FigureInstance
 local Meter = meter.Meter
 local Note = note.Note
-local Pitch = pitch.Pitch
 local isinstance = llx.isinstance
 local tointeger = llx.tointeger
 local tostringf = tostringf_module.tostringf
@@ -106,7 +104,8 @@ Song = class 'Song' {
                 channel
             end
             pending_notes[event.note_number] = {
-              pitch = Pitch{midi_index=event.note_number},
+              -- A number: MIDI does not say how a pitch is spelled.
+              pitch = event.note_number,
               time = time_in_ticks / midi_file.ticks,
               volume = event.velocity / MIDI_VOLUME_MAX,
               figure =

@@ -45,6 +45,11 @@ describe('TempoTests', function()
     expect(desc:match('Allegro')).to.be_truthy()
   end)
 
+  it('should describe a fractional BPM', function()
+    expect(tostring(Tempo(92.5))).to.be_equal_to('92.5 BPM')
+    expect(tostring(Tempo(120))).to.be_equal_to('120 BPM')
+  end)
+
   it('should include BPM in description', function()
     local tempo = Tempo{marking = 'Allegro'}
     local desc = tempo:describe()

@@ -1,12 +1,15 @@
 local unit = require 'llx.unit'
 local llx = require 'llx'
 local note_module = require 'musica.note'
+local pitch_module = require 'musica.pitch'
 
 local Note = note_module.Note
+local Pitch = pitch_module.Pitch
 local tovalue = llx.tovalue
 local main_file = llx.main_file
 
 _G.Note = Note
+_G.Pitch = Pitch
 
 _ENV = unit.create_test_env(_ENV)
 
@@ -104,6 +107,24 @@ describe('NoteTest', function()
   it('should convert note to string and back to same note', function()
     local note = Note{pitch=72, time=0, duration=2}
     expect(tovalue(tostring(note))).to.be_equal_to(note)
+  end)
+
+  it('should keep the spelling of its pitch', function()
+    local note = Note{pitch=Pitch.dflat4, duration=1}
+    expect(note.pitch).to.be_equal_to(Pitch.dflat4)
+    expect(note:with_finish(3).pitch).to.be_equal_to(Pitch.dflat4)
+    expect(tovalue(tostring(note)).pitch).to.be_equal_to(Pitch.dflat4)
+  end)
+
+  it('should compare by sound, not by spelling', function()
+    local flat = Note{pitch=Pitch.dflat4, duration=1}
+    local sharp = Note{pitch=Pitch.csharp4, duration=1}
+    local number = Note{pitch=61, duration=1}
+    expect(flat == sharp).to.be_truthy()
+    expect(flat == number).to.be_truthy()
+    expect(flat < Note{pitch=62, duration=1}).to.be_truthy()
+    expect(number < Note{pitch=Pitch.d4, duration=1}).to.be_truthy()
+    expect(number < flat).to.be_falsy()
   end)
 end)
 
