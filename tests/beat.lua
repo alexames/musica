@@ -61,6 +61,11 @@ describe('Exact times', function()
     expect(figure.notes[12]:finish()).to.be_equal_to(4)
   end)
 
+  it('should finish a note exactly', function()
+    expect(Note{pitch=60, time=0.1, duration=0.2}:finish())
+      .to.be_equal_to(0.3)
+  end)
+
   it('should add up figures', function()
     local figure = Figure{duration=tenth,
                           notes={Note{pitch=60, duration=tenth}}}
