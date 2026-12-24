@@ -29,6 +29,13 @@ local qualities = quality_module.qualities
 local tointeger = llx.tointeger
 local main_file = llx.main_file
 
+-- For tovalue, which evaluates in the global environment.
+_G.Chord = Chord
+_G.List = List
+_G.Pitch = Pitch
+_G.PitchInterval = PitchInterval
+_G.Quality = Quality
+
 _ENV = unit.create_test_env(_ENV)
 
 local c_major = Scale{tonic=Pitch.c4, mode=Mode.major}
@@ -148,14 +155,8 @@ describe('Chord bass', function()
   end)
 
   it('should be kept by a string', function()
-    local environment = {Chord=Chord, Pitch=Pitch, Quality=Quality,
-                         PitchInterval=PitchInterval, List=List}
     local inverted = chord:inversion(1)
-    local text = 'return ' .. tostring(inverted)
-    local load_text = setfenv
-      and function() return setfenv(loadstring(text), environment) end
-      or function() return load(text, 'chord', 't', environment) end
-    expect(load_text()()).to.be_equal_to(inverted)
+    expect(llx.tovalue(tostring(inverted))).to.be_equal_to(inverted)
   end)
 end)
 
