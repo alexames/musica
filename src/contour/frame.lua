@@ -4,8 +4,8 @@
 --
 -- A Contour describes a *shape* in the abstract (degree space, direction).
 -- A ContourFrame supplies everything needed to turn that shape into concrete
--- notes: the scale, the rhythm, dynamics, and -- when the contour does not carry
--- them itself -- the anchor/target/peak scale degrees and a note count.
+-- notes: the scale, the rhythm, dynamics, and -- when the contour does not
+-- carry them itself -- the anchor/target/peak scale degrees and a note count.
 --
 -- Every field is optional. A "vague" frame (few fields bound) can still drive
 -- matching/scoring; only realize() requires enough to produce notes (at least a
@@ -26,7 +26,7 @@ ContourFrame = class 'ContourFrame' {
   __init = function(self, args)
     args = args or {}
     self.scale = args.scale       -- Scale used to resolve degree indices
-    self.anchor = args.anchor     -- starting scale index (default 0 in contours)
+    self.anchor = args.anchor     -- starting scale index (default 0)
     self.target = args.target     -- ending scale index
     self.peak = args.peak         -- apex scale index (arcs)
     self.length = args.length     -- note count for count-based shapes

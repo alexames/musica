@@ -77,7 +77,8 @@ Monotonic = class 'Monotonic' : extends(Contour) {
 
   directions = function(self, n, frame)
     local dir = self:_direction(frame)
-    if dir == nil then return nil end  -- under-specified: let the base scorer error
+    -- Under-specified: let the base scorer raise.
+    if dir == nil then return nil end
     return uniform_directions(n, dir)
   end,
 
@@ -117,14 +118,16 @@ end
 
 function ascend_to(args)
   args = args or {}
-  return Monotonic{name = 'ascend_to', from = args.from, to = args.to or args.target,
-                   direction = up, length = args.length, step = args.step}
+  return Monotonic{name = 'ascend_to', from = args.from,
+                   to = args.to or args.target, direction = up,
+                   length = args.length, step = args.step}
 end
 
 function descend_to(args)
   args = args or {}
-  return Monotonic{name = 'descend_to', from = args.from, to = args.to or args.target,
-                   direction = down, length = args.length, step = args.step}
+  return Monotonic{name = 'descend_to', from = args.from,
+                   to = args.to or args.target, direction = down,
+                   length = args.length, step = args.step}
 end
 
 -- @type StepwiseWalk
@@ -164,7 +167,8 @@ end
 -- A short stepwise descent into a target -- a melodic resolution.
 function resolve(args)
   args = args or {}
-  return StepwiseWalk{name = 'resolve', from = args.from, to = args.to or args.target}
+  return StepwiseWalk{name = 'resolve', from = args.from,
+                      to = args.to or args.target}
 end
 
 ----------------------------------------------------------------------
@@ -201,7 +205,9 @@ Arc = class 'Arc' : extends(Contour) {
     local peak = self.peak or (frame and frame.peak)
     local finish = self.to or (frame and frame.target) or from
     local rising_first = true
-    if peak ~= nil and peak <= math.min(from, finish) then rising_first = false end
+    if peak ~= nil and peak <= math.min(from, finish) then
+      rising_first = false
+    end
     local first = rising_first and up or down
     local second = rising_first and down or up
 
@@ -253,7 +259,9 @@ NeighborTurn = class 'NeighborTurn' : extends(Contour) {
     self.neighbor = args.neighbor
   end,
 
-  _center = function(self, frame) return self.center or (frame and frame.anchor) or 0 end,
+  _center = function(self, frame)
+    return self.center or (frame and frame.anchor) or 0
+  end,
   _neighbor = function(self, frame)
     if self.neighbor ~= nil then return self.neighbor end
     return self:_center(frame) + 1
@@ -423,7 +431,9 @@ LeapThenHold = class 'LeapThenHold' : extends(Contour) {
   indices = function(self, frame)
     local from = start_index(self, frame)
     local to = self.to or (frame and frame.target)
-    if to == nil then error('Contour:indices: leap_then_hold needs a target', 2) end
+    if to == nil then
+      error('Contour:indices: leap_then_hold needs a target', 2)
+    end
     local length = self.length or (frame and frame.length) or 2
     local indices = List{from}
     for i = 2, length do indices:insert(to) end
@@ -466,12 +476,14 @@ FreeScaleIndices = class 'FreeScaleIndices' : extends(Contour) {
     return indices
   end,
 
-  -- Match by relative contour only (scale unspecified): does the melody rise and
-  -- fall in the same relative order as the spec indices?
+  -- Match by relative contour only (scale unspecified): does the melody rise
+  -- and fall in the same relative order as the spec indices?
   score = function(self, melody, frame)
     local actual = relative_contour(melody)
     local template = {}
-    for i, value in ipairs(self.spec_indices) do template[i] = {pitch = value} end
+    for i, value in ipairs(self.spec_indices) do
+      template[i] = {pitch = value}
+    end
     local expected = relative_contour(template)
     local n = math.min(#actual, #expected)
     local mismatches = math.abs(#actual - #expected)
@@ -520,7 +532,8 @@ ChromaticGlide = class 'ChromaticGlide' : extends(Contour) {
     local step = (end_pitch >= start_pitch) and 1 or -1
     local pitches = List{}
     local pitch = start_pitch
-    while (step > 0 and pitch <= end_pitch) or (step < 0 and pitch >= end_pitch) do
+    while (step > 0 and pitch <= end_pitch)
+        or (step < 0 and pitch >= end_pitch) do
       pitches:insert(pitch)
       pitch = pitch + step
     end
@@ -531,9 +544,9 @@ ChromaticGlide = class 'ChromaticGlide' : extends(Contour) {
   end,
 
   -- All steps move by exactly one semitone in the chosen direction. Derive the
-  -- direction the same way realize() does -- from the resolved from/to (which may
-  -- come from the frame) -- so a frame-driven glide scores consistently with how
-  -- it realizes, rather than from the construction-time default.
+  -- direction the same way realize() does -- from the resolved from/to (which
+  -- may come from the frame) -- so a frame-driven glide scores consistently
+  -- with how it realizes, rather than from the construction-time default.
   score = function(self, melody, frame)
     local from = self.from or (frame and frame.anchor) or 0
     local to = self.to or (frame and frame.target)

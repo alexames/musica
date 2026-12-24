@@ -2,9 +2,10 @@
 
 --- Contour: the abstract type for a declarative melodic shape.
 --
--- A Contour describes *movement* (rise to a peak then fall; step up to a target;
--- repeat one degree; turn around a center) without committing to absolute
--- pitches. Subclasses in `musica.contour.vocabulary` name the common shapes.
+-- A Contour describes *movement* (rise to a peak then fall; step up to a
+-- target; repeat one degree; turn around a center) without committing to
+-- absolute pitches. Subclasses in `musica.contour.vocabulary` name the common
+-- shapes.
 --
 -- A Contour can:
 --   * realize(frame)         -> Figure         (when fully specified)
@@ -72,7 +73,9 @@ Contour = class 'Contour' {
   --- True if `frame` carries enough to realize this contour into notes.
   -- @treturn boolean, string|nil
   is_realizable = function(self, frame)
-    if not frame or not frame.scale then return false, 'frame.scale is required' end
+    if not frame or not frame.scale then
+      return false, 'frame.scale is required'
+    end
     if not frame.rhythm then return false, 'frame.rhythm is required' end
     return true
   end,
@@ -101,7 +104,8 @@ Contour = class 'Contour' {
   score = function(self, melody, frame)
     local expected = self:directions(#melody, frame)
     if not expected then
-      error('Contour:score: subclass provides neither directions() nor score()', 2)
+      error('Contour:score: subclass provides neither directions()'
+        .. ' nor score()', 2)
     end
     local actual = directional_contour(melody)
     local comparable, mismatches = 0, 0
@@ -131,9 +135,9 @@ Contour = class 'Contour' {
   --                           MaxInterval=1 for stepwise)
   --   * pedal        -> AllOf(InScale, every pitch == anchor)
   --   * neighbor     -> a fixed three-pitch boundary + interval rule
-  -- A Contour is not itself a Rule; a future `ContourRule` will adapt it for the
-  -- Generator. Implemented in the z3 follow-on (kept out of the core so contour
-  -- loads without the native binding).
+  -- A Contour is not itself a Rule; a future `ContourRule` will adapt it for
+  -- the Generator. Implemented in the z3 follow-on (kept out of the core so
+  -- contour loads without the native binding).
   to_rule = function(self, frame)
     error('Contour:to_rule is not yet implemented '
       .. '(z3 generation via contours is a designed follow-on)', 2)

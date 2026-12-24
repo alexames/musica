@@ -1,11 +1,11 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
 --- Contour analysis: extract the shape of an existing melody.
--- These pure functions turn a melody (an array of notes with a `.pitch`) into a
--- numeric/relational sequence describing its movement, ignoring rhythm. They are
--- the substrate the Contour matching/scoring layer builds on. Pitch comparisons
--- use `tointeger(note.pitch)`, so they work whether pitches are Pitch objects or
--- already-coerced MIDI integers.
+-- These pure functions turn a melody (an array of notes with a `.pitch`) into
+-- a numeric/relational sequence describing its movement, ignoring rhythm. They
+-- are the substrate the Contour matching/scoring layer builds on. Pitch
+-- comparisons use `tointeger(note.pitch)`, so they work whether pitches are
+-- Pitch objects or already-coerced MIDI integers.
 -- @module musica.contour.analysis
 
 local direction = require 'musica.direction'
@@ -24,7 +24,8 @@ local tointeger = llx.tointeger
 -- spelled as the sharp of the lower natural. Used to recover a pitch class from
 -- a melody whose notes carry a coerced MIDI integer rather than a Pitch object.
 local SEMITONE_TO_LETTER = {
-  [0]=1, [1]=1, [2]=2, [3]=2, [4]=3, [5]=4, [6]=4, [7]=5, [8]=5, [9]=6, [10]=6, [11]=7,
+  [0]=1, [1]=1, [2]=2, [3]=2, [4]=3, [5]=4,
+  [6]=4, [7]=5, [8]=5, [9]=6, [10]=6, [11]=7,
 }
 
 --- Compares two pitch integers, returning a Direction constant.

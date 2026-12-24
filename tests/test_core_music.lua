@@ -77,7 +77,8 @@ describe('TempoTests', function()
     expect(Tempo(138) < Tempo{bpm=138, marking='allegro'}).to.be_truthy()
   end)
 
-  it('should not order non-nil marking before nil marking at same bpm', function()
+  it('should not order non-nil marking before nil marking'
+    .. ' at same bpm', function()
     expect(Tempo{bpm=138, marking='allegro'} < Tempo(138)).to.be_falsy()
   end)
 
