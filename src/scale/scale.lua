@@ -1,5 +1,8 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
+--- Scales: a tonic and a mode, indexed by scale degree from 0.
+-- @module musica.scale
+
 local chord = require 'musica.chord'
 local direction = require 'musica.direction'
 local llx = require 'llx'
