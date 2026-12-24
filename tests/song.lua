@@ -230,6 +230,69 @@ describe('Song MIDI import', function()
       Note{pitch=60, time=0.5, duration=1.5, volume=100 / 127}})
   end)
 
+  it('should recover from a missing end', function()
+    local song = Song{midi_file=file_of{
+      {0, on(9, 60)}, {480, on(9, 60)}, {960, off(9, 60)},
+      {1920, on(9, 60)}, {2400, off(9, 60)}, {48000, on(9, 62)},
+      {48480, off(9, 62)}}}
+    local found = {}
+    for i, note in ipairs(notes_of(song.channels[1])) do
+      found[i] = string.format('%.0f %.0f', note.time, note.duration)
+    end
+    expect(table.concat(found, ', ')).to.be_equal_to('0 1, 1 1, 4 1, 100 1')
+  end)
+
+  it('should end a note at a velocity of 0', function()
+    local song = Song{midi_file=file_of{
+      {0, on(0, 60)}, {480, midi.event.NoteBeginEvent(0, 0, 60, 0)},
+      {960, on(0, 62)}, {1440, off(0, 62)}}}
+    local notes = notes_of(song.channels[1])
+    expect(#notes).to.be_equal_to(2)
+    expect(notes[1].duration).to.be_equal_to(1)
+  end)
+
+  it('should leave out a silent note', function()
+    local song = song_of{
+      Note{pitch=60, time=0, duration=2, volume=0},
+      Note{pitch=60, time=1, duration=1, volume=0.8}}
+    local back = Song{midi_file=song:__tomidifile()}
+    expect(#notes_of(back.channels[1])).to.be_equal_to(1)
+  end)
+
+  it('should skip a meter of nothing', function()
+    local song = Song{midi_file=file_of{
+      {0, midi.event.TimeSignatureEvent(
+        0, {numerator=0, denominator=4})},
+      {0, on(0, 60)}, {480, off(0, 60)}}}
+    expect(song.meter).to.be_nil()
+  end)
+
+  it('should share channels between parts that take turns', function()
+    local song = Song()
+    for i = 1, 20 do
+      local channel = channel_module.Channel(midi.instrument[i])
+      channel.figure_instances:insert(FigureInstance(0, Figure{duration=0,
+        notes={Note{pitch=60, time=i, duration=1, volume=0.8},
+               Note{pitch=62, time=i + 40, duration=1, volume=0.8}}}))
+      song.channels:insert(channel)
+    end
+    local back = Song{midi_file=song:__tomidifile()}
+    expect(#back.channels).to.be_equal_to(20)
+    for _, channel in ipairs(back.channels) do
+      local notes = notes_of(channel)
+      expect(#notes).to.be_equal_to(2)
+      expect(channel.instrument.value).to.be_equal_to(notes[1].time)
+      expect(notes[2].time).to.be_equal_to(notes[1].time + 40)
+    end
+  end)
+
+  it('should export a very slow tempo', function()
+    local song = song_of{Note{pitch=60, time=0, duration=1, volume=0.8}}
+    song.tempo = Tempo(1)
+    local back = Song{midi_file=song:__tomidifile()}
+    expect(back.tempo.bpm < 3.6).to.be_truthy()
+  end)
+
   it('should ignore the end of a note that never began', function()
     local song = Song{midi_file=file_of{{0, off(0, 60)}, {10, on(0, 62)}}}
     expect(#song.channels).to.be_equal_to(1)

@@ -274,6 +274,39 @@ describe('LilyPond rhythms', function()
     }).to.be_equal_to("<c' e' g'>4 c'2.")
   end)
 
+  it('should keep exact beats around an uneven note', function()
+    local notes = List{}
+    for i = 0, 4 do
+      notes:insert(Note{pitch=60 + i, time=i / 5, duration=1 / 5})
+    end
+    for i = 0, 23 do
+      notes:insert(Note{pitch=40 + i, time=1 + i / 24, duration=1 / 24})
+    end
+    local exact = music_of(notes, {meter=meter_of(2, 4)})
+    notes:insert(Note{pitch=72, time=3.97, duration=1})
+    local music = music_of(notes, {meter=meter_of(2, 4)})
+    expect(music:sub(1, #exact)).to.be_equal_to(exact)
+  end)
+
+  it('should start with a change just after the start', function()
+    local song = song_of({Note{pitch=60, time=0, duration=4}}, {
+      tempo=Timeline{{0, Tempo(120)}, {1 / 960, Tempo(60)}},
+      key=Timeline{{1 / 960, Scale{tonic=Pitch.d4, mode=Mode.major}}}})
+    local part = lilypond.part_to_lilypond(song.channels[1], song, 1)
+    expect(part:find('4 = 60', 1, true)).to_not.be_nil()
+    expect(part:find('4 = 120', 1, true)).to.be_nil()
+    expect(part:find('\\key d', 1, true)).to_not.be_nil()
+  end)
+
+  it('should write a meter change at any time', function()
+    for _, time in ipairs{4 / 3, 1.2, 4.05, 2 / 7} do
+      local song = song_of({Note{pitch=60, time=0, duration=12}},
+        {meter=Timeline{{0, meter_of(4, 4)}, {time, meter_of(3, 4)}}})
+      expect(lilypond.part_to_lilypond(song.channels[1], song, 1)
+        :find('\\time 3/4', 1, true)).to_not.be_nil()
+    end
+  end)
+
   it('should write uneven playing plainly', function()
     local state = 5
     local function jitter(size)
