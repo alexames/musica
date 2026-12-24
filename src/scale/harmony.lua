@@ -53,42 +53,61 @@ local function has_quality(classes, class_count, quality, without_fifth)
   return count == class_count
 end
 
+--- Whether every note is spelled as in a quality above a root.
+local function is_spelled_as(notes, root, quality)
+  local spelled = {}
+  for _, interval in ipairs(quality.pitch_intervals) do
+    spelled[interval.number % 7] = tointeger(interval) % 12
+  end
+  for _, note in ipairs(notes) do
+    if not (note.pitch and root.pitch) then return false end
+    local interval = note.pitch - root.pitch
+    if spelled[interval.number % 7] ~= tointeger(interval) % 12 then
+      return false
+    end
+  end
+  return true
+end
+
 --- Finds the root and quality of notes that make up a chord.
--- @param numbers MIDI numbers, the lowest first
+-- @param notes A table of {number=, pitch=}, the lowest first
+-- @param accepts Whether to accept notes, a root and a quality
 -- @return The number of a note that is the root, and the quality, or nil
-local function find_root(numbers)
-  for _, without_fifth in ipairs{false, true} do
-    local best_root, best_rank
-    for i, root in ipairs(numbers) do
-      local classes, class_count = {}, 0
-      for _, number in ipairs(numbers) do
-        local class = (number - root) % 12
-        if not classes[class] then
-          classes[class] = true
-          class_count = class_count + 1
-        end
-      end
-      for rank, quality in ipairs(qualities) do
-        if has_quality(classes, class_count, quality, without_fifth) then
-          -- The lowest note is the root if it can be.
-          if i == 1 then return root, quality end
-          if not best_rank or rank < best_rank then
-            best_root, best_rank = root, rank
-          end
-          break
-        end
+local function find_root(notes, without_fifth, accepts)
+  local best_root, best_rank
+  for i, root in ipairs(notes) do
+    local classes, class_count = {}, 0
+    for _, note in ipairs(notes) do
+      local class = (note.number - root.number) % 12
+      if not classes[class] then
+        classes[class] = true
+        class_count = class_count + 1
       end
     end
-    if best_root then return best_root, qualities[best_rank] end
+    for rank, quality in ipairs(qualities) do
+      if has_quality(classes, class_count, quality, without_fifth)
+          and accepts(notes, root, quality) then
+        -- The lowest note is the root if it can be.
+        if i == 1 then return root.number, quality end
+        if not best_rank or rank < best_rank then
+          best_root, best_rank = root.number, rank
+        end
+        break
+      end
+    end
   end
-  return nil
+  if not best_root then return nil end
+  return best_root, qualities[best_rank]
 end
+
+local function accept_any() return true end
 
 --- Names the chord that some notes form.
 -- Inversions and doubled notes are recognized, and so are sevenths and larger
 -- chords without their fifth. When notes form more than one chord, such as
 -- C E G A (C6 and Am7), the one with the lowest note as its root is chosen, or
--- else the plainest.
+-- else the plainest. The spelling of Pitch objects comes first: B D F Ab is
+-- Bdim7 in any inversion.
 -- @tparam List pitches Pitch objects or MIDI numbers, in any order
 -- @treturn Chord|nil A chord of exactly these pitches, whose root is at or
 -- below the lowest, or nil when they form no chord with a name
@@ -102,10 +121,16 @@ function identify_chord(pitches)
   end
   if #notes == 0 then return nil end
   table.sort(notes, function(a, b) return a.number < b.number end)
-  local numbers = List{}
-  for i, note in ipairs(notes) do numbers[i] = note.number end
 
-  local root_number, quality = find_root(numbers)
+  -- The spelling tells the root of a chord that divides the octave evenly.
+  local root_number, quality
+  for _, without_fifth in ipairs{false, true} do
+    for _, accepts in ipairs{is_spelled_as, accept_any} do
+      if not root_number then
+        root_number, quality = find_root(notes, without_fifth, accepts)
+      end
+    end
+  end
   if not root_number then return nil end
 
   local root
@@ -118,7 +143,7 @@ function identify_chord(pitches)
   root = root or Pitch.c4 + interval_of(root_number - 60)
   -- Move the root to the highest place that is not above the lowest note.
   root = root + PitchInterval.octave
-    * compat.floordiv(numbers[1] - tointeger(root), 12)
+    * compat.floordiv(notes[1].number - tointeger(root), 12)
 
   local voicing = List{}
   for i, note in ipairs(notes) do

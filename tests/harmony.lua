@@ -146,6 +146,18 @@ describe('Chord bass', function()
     expect(slash:symbol()).to.be_equal_to('C/G')
   end)
 
+  it('should allow a doubled bass', function()
+    local doubled = chord / Pitch.c4
+    expect(doubled:inversion(0)).to.be_equal_to(doubled)
+    expect(names_of((chord / Pitch.c5):inversion(-1):get_pitches()))
+      .to.be_equal_to('C4 C4 E4 G4')
+  end)
+
+  it('should need a pitch', function()
+    expect(function() Chord{pitches=List{}} end).to.throw()
+    expect(function() Chord{root=Pitch.c4, voicing=List{}} end).to.throw()
+  end)
+
   it('should be the note that an inversion of a wide chord names', function()
     local ninth = Chord{root=Pitch.c4, quality=Quality.dominant_ninth}
     expect(names_of(ninth:inversion(1):get_pitches()))
@@ -178,7 +190,7 @@ describe('identify_chord', function()
   it('should give back inversions of triads and sevenths', function()
     for _, name in ipairs{'major', 'minor', 'diminished', 'dominant_seventh',
         'major_seventh', 'minor_seventh', 'half_diminished_seventh',
-        'minor_major_seventh'} do
+        'minor_major_seventh', 'augmented', 'diminished_seventh'} do
       local chord = Chord{root=Pitch.a4, quality=Quality[name]}
       for n = 0, compat.len(chord) - 1 do
         local inverted = chord:inversion(n)
@@ -197,6 +209,16 @@ describe('identify_chord', function()
     expect(symbol_of('A3', 'C4', 'E4', 'G4')).to.be_equal_to('Am7')
     expect(symbol_of('E3', 'A3', 'C4', 'G4')).to.be_equal_to('Am7/E')
     expect(symbol_of('C4', 'F4', 'G4')).to.be_equal_to('Csus4')
+  end)
+
+  it('should keep the numerals of chords that divide the octave', function()
+    local scale = Scale{tonic=Pitch.c4, mode=Mode.harmonic_minor}
+    for _, numeral in ipairs{'vii\194\1767', 'vii\194\17665',
+        'vii\194\17643', 'vii\194\17642', 'III+', 'III+6', 'III+64'} do
+      local pitches = chord_of_numeral(scale, numeral):get_pitches()
+      expect(numeral_of_chord(scale, identify_chord(pitches)))
+        .to.be_equal_to(numeral)
+    end
   end)
 
   it('should accept doubled, spread and unordered notes', function()
@@ -292,6 +314,26 @@ describe('Transposition', function()
       expect(tointeger(Pitch.e4:transpose(semitones)))
         .to.be_equal_to(64 + semitones)
     end
+  end)
+
+  it('should spell a number of semitones simply', function()
+    local function moved(symbol, semitones)
+      return Chord(symbol):transpose(semitones):symbol()
+    end
+    expect(moved('Db', 1)).to.be_equal_to('D')
+    expect(moved('C#', 6)).to.be_equal_to('G')
+    expect(moved('Ab', 3)).to.be_equal_to('B')
+    expect(moved('C', 1)).to.be_equal_to('Db')
+    expect(moved('Cm', 1)).to.be_equal_to('C#m')
+    local pitch = Pitch.c4
+    for _ = 1, 12 do pitch = pitch:transpose(1) end
+    expect(pitch).to.be_equal_to(Pitch.c5)
+    for _ = 1, 12 do pitch = pitch:transpose(-1) end
+    expect(pitch).to.be_equal_to(Pitch.c4)
+    expect(Scale{tonic=Pitch.dflat4, mode=Mode.major}:transpose(1).tonic)
+      .to.be_equal_to(Pitch.d4)
+    expect(Scale{tonic=Pitch.csharp4, mode=Mode.major}:transpose(2).tonic)
+      .to.be_equal_to(Pitch.eflat4)
   end)
 
   it('should move chords and scales', function()

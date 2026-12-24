@@ -87,6 +87,29 @@ function parse_pitch(text)
                octave=rest ~= '' and tointeger(tonumber(rest)) or nil}
 end
 
+--- Moves something by a number of semitones, which does not say how to spell
+-- the result, and spells it with as few accidentals as possible.
+-- @tparam Pitch pitch What it is built on
+-- @tparam number semitones
+-- @tparam function build Makes the result from a new Pitch
+-- @tparam function pitches_of Returns the pitches of a result
+-- @return A result of build
+function transpose_simply(pitch, semitones, build, pitches_of)
+  local usual = interval_of(semitones)
+  local best, fewest
+  -- The usual interval first, so that it is chosen among equals.
+  for _, offset in ipairs{0, 1, -1} do
+    local result = build(pitch + PitchInterval{
+      number=usual.number + offset, semitone_interval=semitones})
+    local count = 0
+    for _, each in ipairs(pitches_of(result)) do
+      count = count + math.abs(each.accidentals)
+    end
+    if not fewest or count < fewest then best, fewest = result, count end
+  end
+  return best
+end
+
 --- Represents an absolute musical pitch.
 -- A Pitch combines a pitch class (A-G), octave, and accidentals to
 -- represent a specific frequency. Pitches can be compared, added to
@@ -176,10 +199,13 @@ Pitch = class 'Pitch' {
   end,
 
   --- Moves the pitch by an interval.
-  -- @tparam PitchInterval|number interval An interval or a number of semitones
+  -- @tparam PitchInterval|number interval An interval, which sets the spelling,
+  -- or a number of semitones
   -- @treturn Pitch
   transpose = function(self, interval)
-    return self + interval_of(interval)
+    if isinstance(interval, PitchInterval) then return self + interval end
+    return transpose_simply(self, interval,
+      function(pitch) return pitch end, function(pitch) return {pitch} end)
   end,
 
   --- Checks if two pitches are enharmonically equivalent.
