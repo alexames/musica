@@ -357,6 +357,26 @@ clef_to_lilypond = function(clef)
   return '\\clef treble'
 end
 
+--- The division to move the notes of an uneven beat to.
+local function played_division(starts)
+  return find_division(starts, PLAYED_DIVISIONS, EXACT)
+    or find_division(starts, PLAYED_DIVISIONS, PLAYED) or 16
+end
+
+--- Whether at least three notes after the beat are exactly on a division.
+local function is_surely_divided(starts)
+  if not find_division(starts, BEAT_DIVISIONS, EXACT) then return false end
+  local seen, count = {}, 0
+  for _, start in ipairs(starts) do
+    local position = math.floor(start / EXACT + 0.5)
+    if position > 1 and not seen[position] then
+      seen[position] = true
+      count = count + 1
+    end
+  end
+  return count >= 3
+end
+
 --- The notes of a channel with their times in ticks.
 -- Each beat is divided as the notes that start in it need. Where they end
 -- follows: an end near no division, as in staccato or legato playing, moves to
@@ -378,24 +398,31 @@ local function quantize(channel)
 
   -- The division of each beat that has one for all of its notes.
   local divisions = {}
-  local is_played = false
+  local beat_count, uneven_count = 0, 0
   for beat, starts in pairs(starts_by_beat) do
     local division = find_division(starts, BEAT_DIVISIONS, EXACT)
       or find_division(starts, ROUNDED_DIVISIONS, ROUNDED)
       or find_division(starts, COARSELY_ROUNDED_DIVISIONS, COARSELY_ROUNDED)
     if not division then
       for _, start in ipairs(starts) do
-        is_played = is_played
-          or not find_division({start}, BEAT_DIVISIONS, EXACT)
+        if not find_division({start}, BEAT_DIVISIONS, EXACT) then
+          division = played_division(starts)
+          uneven_count = uneven_count + 1
+          break
+        end
       end
     end
     divisions[beat] = division
+    beat_count = beat_count + 1
   end
+  -- When many beats are uneven, one that seems finely divided is so by chance,
+  -- unless several notes agree on it.
+  local is_played = uneven_count > 1 and uneven_count * 4 >= beat_count
   if is_played then
-    -- Some beat is uneven, so where another seems finely divided it is chance.
     for beat, starts in pairs(starts_by_beat) do
-      divisions[beat] = find_division(starts, PLAYED_DIVISIONS, EXACT)
-        or find_division(starts, PLAYED_DIVISIONS, PLAYED) or 16
+      if not is_surely_divided(starts) then
+        divisions[beat] = played_division(starts)
+      end
     end
   end
 
@@ -695,7 +722,10 @@ end
 local function make_measures(song, finish)
   local meters = {}
   for time, meter in timeline_of(song.meter):changes() do
-    table.insert(meters, {start = to_ticks(time),
+    -- A measure can only be cut to a length that some signature has.
+    local ticks = to_ticks(time)
+    if ticks % (TICKS_PER_BEAT / 32) ~= 0 then ticks = snap(time, 4) end
+    table.insert(meters, {start = ticks,
                           signature = meter:time_signature()})
   end
   local measures = {}
@@ -719,6 +749,16 @@ local function make_measures(song, finish)
     start = start + measure.length
   end
   return measures
+end
+
+--- The value in force when the music starts. A change too soon after that to
+-- be written apart from it counts.
+local function first_value(changes)
+  local result = timeline_of(changes):at(0)
+  for time, value in timeline_of(changes):changes() do
+    if to_ticks(time) <= 0 then result = value end
+  end
+  return result
 end
 
 --- Work out what the parts of a Song have in common.
@@ -865,13 +905,13 @@ part_to_lilypond = function(channel, song, part_id, layout)
   local var_name = 'part' .. safe_id .. 'Music'
   table.insert(lines, var_name .. ' = {')
   table.insert(lines, '  ' .. clef_to_lilypond(channel.clef))
-  local key = timeline_of(song.key):at(0)
+  local key = first_value(song.key)
   if key then
     table.insert(lines, '  ' .. key_to_lilypond(key))
   end
   local first_measure = make_measures(song, 1)[1]
   table.insert(lines, '  ' .. signature_to_lilypond(first_measure.signature))
-  local tempo = timeline_of(song.tempo):at(0)
+  local tempo = first_value(song.tempo)
   if tempo then
     table.insert(lines, '  ' .. tempo_to_lilypond(tempo))
   end
