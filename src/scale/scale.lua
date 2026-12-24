@@ -139,6 +139,12 @@ Scale = llx.class 'Scale' {
     return Scale{tonic=self.tonic, mode=mode}
   end,
 
+  --- Whether every pitch of `other` belongs to the scale, in any octave.
+  -- @function Scale:contains
+  -- @tparam Scale self
+  -- @tparam Pitch|number|Chord|Scale|table other A pitch, or something with
+  -- several
+  -- @treturn boolean
   contains = function(self, other)
     local other_pitch_indices
     if isinstance(other, Number) or isinstance(other, Pitch) then
@@ -147,12 +153,17 @@ Scale = llx.class 'Scale' {
       other_pitch_indices = other:get_pitches()
     elseif isinstance(other, Table) then
       other_pitch_indices = List(other)
+    else
+      error('Scale:contains: expected a Pitch, a number, a Chord, a Scale'
+        .. ' or a list of pitches, got ' .. type(other), 2)
     end
 
     local octave_interval = self._octave_interval
     local pitch_class_set = self._pitch_class_set
+    -- The set holds distances from the tonic, not absolute pitch classes.
+    local tonic_index = tointeger(self.tonic)
     for i=1, #other_pitch_indices do
-      local pc = tointeger(other_pitch_indices[i])
+      local pc = (tointeger(other_pitch_indices[i]) - tonic_index)
           % octave_interval
       if not pitch_class_set[pc] then
         return false

@@ -318,6 +318,37 @@ describe('ScaleTest', function()
     )).to.be_falsy()
   end)
 
+  it('should contain its own pitches whatever the tonic', function()
+    for _, name in ipairs{'c4', 'g4', 'd4', 'f3', 'bflat2', 'fsharp5'} do
+      for _, mode in ipairs{Mode.major, Mode.minor, Mode.locrian} do
+        local scale = Scale{tonic=Pitch[name], mode=mode}
+        expect(scale:contains(scale)).to.be_truthy()
+      end
+    end
+  end)
+
+  it('should measure membership from the tonic', function()
+    local scale = Scale{tonic=Pitch.g4, mode=Mode.major}
+    expect(scale:contains(Pitch.fsharp2)).to.be_truthy()
+    expect(scale:contains(Pitch.gflat2)).to.be_truthy()
+    expect(scale:contains(Pitch.f4)).to.be_falsy()
+    expect(scale:contains(66)).to.be_truthy()
+    expect(scale:contains(65)).to.be_falsy()
+  end)
+
+  it('should contain only the pitches that have a scale index', function()
+    local scale = Scale{tonic=Pitch.eflat4, mode=Mode.dorian}
+    for index = 0, 127 do
+      expect(scale:contains(index))
+        .to.be_equal_to(scale:to_scale_index(index) ~= nil)
+    end
+  end)
+
+  it('should name the problem when asked about a non-pitch', function()
+    local scale = Scale{tonic=Pitch.c4, mode=Mode.major}
+    expect(function() scale:contains('c4') end).to.throw()
+  end)
+
   it('should convert scale to string and back to same scale', function()
     local scale = Scale{tonic=Pitch.c4, mode=Mode.major}
     expect(tovalue(tostring(scale))).to.be_equal_to(scale)
