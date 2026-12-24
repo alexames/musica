@@ -3,10 +3,12 @@ local unit = require 'llx.unit'
 local llx = require 'llx'
 local chord_module = require 'musica.chord'
 local pitch_module = require 'musica.pitch'
+local pitch_interval_module = require 'musica.pitch_interval'
 local quality_module = require 'musica.quality'
 
 local Chord = chord_module.Chord
 local Pitch = pitch_module.Pitch
+local PitchInterval = pitch_interval_module.PitchInterval
 local Quality = quality_module.Quality
 local List = llx.List
 local tovalue = llx.tovalue
@@ -293,6 +295,57 @@ describe('ChordTest', function()
   it('should have c_major <= c_major', function()
     local c = Chord{root=Pitch.c4, quality=Quality.major}
     expect(c <= c).to.be_truthy()
+  end)
+end)
+
+describe('ArpeggiateTest', function()
+  local c_major = Chord{root=Pitch.c4, quality=Quality.major}
+
+  local function pitches_of(args)
+    args.chord = args.chord or c_major
+    local pitches = List{}
+    for _, note in ipairs(chord_module.arpeggiate(args).notes) do
+      pitches:insert(llx.tointeger(note.pitch))
+    end
+    return pitches
+  end
+
+  it('should play every note from the root by default', function()
+    expect(pitches_of{}).to.be_equal_to(List{60, 64, 67})
+  end)
+
+  it('should continue into the next octave past the chord', function()
+    expect(pitches_of{count=5}).to.be_equal_to(List{60, 64, 67, 72, 76})
+  end)
+
+  it('should extend by the extension interval', function()
+    expect(pitches_of{count=4, extension_interval=PitchInterval.octave * 2})
+      .to.be_equal_to(List{60, 64, 67, 84})
+  end)
+
+  it('should accept a pattern as a List, a table or an iterator', function()
+    local expected = List{67, 64, 60}
+    expect(pitches_of{index_pattern=List{2, 1, 0}}).to.be_equal_to(expected)
+    expect(pitches_of{index_pattern={2, 1, 0}}).to.be_equal_to(expected)
+    expect(pitches_of{index_pattern=llx.functional.range(2, -1, -1)})
+      .to.be_equal_to(expected)
+  end)
+
+  it('should make a pattern with a function', function()
+    local expected = List{67, 64, 60}
+    local function descend(count)
+      return llx.functional.range(count - 1, -1, -1)
+    end
+    expect(pitches_of{index_pattern_fn=descend}).to.be_equal_to(expected)
+    expect(pitches_of{index_pattern_fn=function() return {2, 1, 0} end})
+      .to.be_equal_to(expected)
+  end)
+
+  it('should space notes by the time step', function()
+    local figure = chord_module.arpeggiate{
+      chord=c_major, duration=0.5, time_step=1}
+    expect(figure.notes[3].time).to.be_equal_to(2)
+    expect(figure.duration).to.be_equal_to(2.5)
   end)
 end)
 

@@ -290,9 +290,12 @@ Chord = class 'Chord' {
 -- @param args.duration Note duration (default: 1.0)
 -- @param args.time_step Time between notes (default: same as duration)
 -- @param args.volume Note volume
--- @param args.index_pattern Custom pattern of chord indices
--- @param args.index_pattern_fn Function to generate index pattern
--- @param args.count Number of notes if using pattern function
+-- @param args.index_pattern List or iterator, such as range(-3, 3), of chord
+-- indices; 0 is the root
+-- @param args.index_pattern_fn Function that takes the number of notes and
+-- returns a list or iterator of chord indices (default: 0, 1, 2, ...)
+-- @param args.count Number of notes if using pattern function (default: the
+-- number of notes in the chord)
 -- @param args.figure_duration Total duration of the figure
 -- @param args.extension_interval Interval for extending beyond chord size
 -- @return Figure containing the arpeggiated notes
@@ -323,17 +326,18 @@ function arpeggiate(args)
   local figure_duration = args.figure_duration
   local extension_interval = args.extension_interval or PitchInterval.octave
 
-  local chord_indices
-  local count
-  if index_pattern then
-    chord_indices = index_pattern
-  else
-    local index_pattern_fn = args.index_pattern_fn or range
-    count = args.count or compat.len(chord)
-    chord_indices = List(index_pattern_fn(count))
+  local index_pattern_fn = args.index_pattern_fn
+  if not index_pattern then
+    local count = args.count or compat.len(chord)
+    if index_pattern_fn then
+      index_pattern = index_pattern_fn(count)
+    else
+      index_pattern = range(0, count)
+    end
   end
 
-  local pitches = chord:to_extended_pitches(chord_indices)
+  local pitches =
+    chord:to_extended_pitches(List(index_pattern), extension_interval)
   local notes = List{}
   for i, pitch in ipairs(pitches) do
     notes[i] = Note{

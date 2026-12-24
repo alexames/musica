@@ -119,6 +119,12 @@ check('scale_stamper pitch matches scale',
   and fig4.notes[2].pitch == tointeger(scale[2])
   and fig4.notes[3].pitch == tointeger(scale[4]))
 
+local fig5 = scale_stamper{scale=scale, indices={0},
+  rhythm=Rhythm{1, 1}, note_duration=0.25}
+check('scale_stamper note_duration', approx(fig5.notes[1].duration, 0.25))
+check('scale_stamper note_duration keeps onsets',
+  approx(fig5.notes[2].time, 1))
+
 -- Test drum_pattern
 print('=== drum_pattern ===')
 local KICK = 36
