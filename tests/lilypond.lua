@@ -12,6 +12,7 @@ local scale_module = require 'musica.scale'
 local song_module = require 'musica.song'
 local tempo_module = require 'musica.tempo'
 local time_signature_module = require 'musica.time_signature'
+local timeline_module = require 'musica.timeline'
 
 local Channel = channel_module.Channel
 local Figure = figure_module.Figure
@@ -25,6 +26,7 @@ local Scale = scale_module.Scale
 local Song = song_module.Song
 local Tempo = tempo_module.Tempo
 local TimeSignature = time_signature_module.TimeSignature
+local Timeline = timeline_module.Timeline
 local main_file = llx.main_file
 
 _ENV = unit.create_test_env(_ENV)
@@ -348,6 +350,56 @@ describe('LilyPond signatures and headers', function()
     expect(song:tolilypond().Conductor
       :find('shortInstrumentName = "Fl\195\182."', 1, true))
       .to_not.be_nil()
+  end)
+end)
+
+describe('LilyPond changes', function()
+  it('should measure by the meter in force', function()
+    local meter = Timeline{{0, meter_of(3, 4)}, {3, meter_of(2, 4)}}
+    expect(music_of({Note{pitch=Pitch.c4, duration=7}}, {meter=meter}))
+      .to.be_equal_to("c'2.~ |\n  c'2~ |\n  c'2")
+  end)
+
+  it('should shorten a measure that a new meter interrupts', function()
+    local meter = Timeline{{0, meter_of(4, 4)}, {2, meter_of(3, 4)}}
+    local song = song_of({Note{pitch=Pitch.c4, duration=5}}, {meter=meter})
+    expect(lilypond.channel_to_lilypond(song.channels[1], song))
+      .to.be_equal_to("c'2~ |\n  c'2.")
+    local part = lilypond.part_to_lilypond(song.channels[1], song, 1)
+    expect(part:find('  \\time 2/4\n', 1, true)).to_not.be_nil()
+    expect(part:find('partAChanges = { s4*2/1 \\time 3/4 s4*3/1 }', 1, true))
+      .to_not.be_nil()
+  end)
+
+  it('should write tempo and key changes at their times', function()
+    local song = song_of({Note{pitch=61, time=0, duration=4},
+                          Note{pitch=61, time=4, duration=4}}, {
+      tempo=Timeline{{0, Tempo(100)}, {2.5, Tempo(80)}},
+      key=Timeline{{0, Scale{tonic=Pitch.d4, mode=Mode.major}},
+                   {4, Scale{tonic=Pitch.aflat4, mode=Mode.major}}},
+    })
+    local part = lilypond.part_to_lilypond(song.channels[1], song, 1)
+    local function has(text)
+      expect(part:find(text, 1, true)).to_not.be_nil()
+    end
+    has('  \\key d \\major\n')
+    has('  \\tempo 4 = 100\n')
+    has('{ s4*5/2 \\tempo 4 = 80 s4*3/2 \\key aes \\major s4*4/1 }')
+    has('<< \\partAChanges \\partAMusic >>')
+    has("cis'1 |\n  des'1")
+  end)
+
+  it('should fill every channel to the end of the song', function()
+    local song = Song()
+    song.channels = List{
+      channel_of{Note{pitch=60, time=4, duration=4}},
+      channel_of{Note{pitch=60, time=0, duration=4}},
+      channel_of{},
+    }
+    expect(lilypond.channel_to_lilypond(song.channels[2], song))
+      .to.be_equal_to("c'1 |\n  R1")
+    expect(lilypond.channel_to_lilypond(song.channels[3], song))
+      .to.be_equal_to("R1 |\n  R1")
   end)
 end)
 

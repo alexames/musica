@@ -21,9 +21,11 @@ return llx.contextlib.with(llx.lock_global_table(), function()
     require 'musica.figure',           -- Yes    | No
     require 'musica.instrument',       -- No     | No
     require 'musica.interval_quality', -- No     | No
+    require 'musica.key_signature',    -- Yes    | Yes
     require 'musica.lilypond',         -- No     | No
     require 'musica.melodic',           -- No     | No
     require 'musica.meter',            -- No     | No
+    require 'musica.midi_conversion',  -- Yes    | Yes
     require 'musica.mode',             -- Yes    | No
     require 'musica.modes',            -- No     | No
     require 'musica.note',             -- Yes    | No
@@ -41,6 +43,7 @@ return llx.contextlib.with(llx.lock_global_table(), function()
     require 'musica.song',             -- No     | No
     require 'musica.spiral',           -- No     | No
     require 'musica.tempo',            -- No     | No
+    require 'musica.timeline',         -- Yes    | Yes
     require 'musica.time_signature',   -- Yes    | No
     require 'musica.util',             -- No     | No
     -- NOTE: `musica.generation` is intentionally NOT loaded here. It depends

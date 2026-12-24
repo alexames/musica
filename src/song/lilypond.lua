@@ -7,22 +7,25 @@
 local accidental = require 'musica.accidental'
 local llx = require 'llx'
 local compat = require 'llx.compat'
-local mode_module = require 'musica.mode'
+local key_signature = require 'musica.key_signature'
+local meter_module = require 'musica.meter'
 local pitch_class = require 'musica.pitch_class'
 local pitch_module = require 'musica.pitch'
 local scale_module = require 'musica.scale'
 local time_signature = require 'musica.time_signature'
-
-require 'musica.modes'
+local timeline_module = require 'musica.timeline'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
 local Accidental = accidental.Accidental
-local Mode = mode_module.Mode
+local Meter = meter_module.Meter
 local Pitch = pitch_module.Pitch
 local PitchClass = pitch_class.PitchClass
+local Pulse = meter_module.Pulse
 local Scale = scale_module.Scale
+local TimeSignature = time_signature.TimeSignature
 local common_time = time_signature.common_time
+local timeline_of = timeline_module.timeline_of
 local isinstance = llx.isinstance
 local tointeger = llx.tointeger
 
@@ -236,6 +239,11 @@ header_to_lilypond = function(song)
   return table.concat(lines, '\n')
 end
 
+local function signature_to_lilypond(signature)
+  return compat.format('\\time %d/%d',
+    signature.numerator, signature.denominator)
+end
+
 --- Convert time signature (meter) to LilyPond.
 -- @param meter A Meter object or nil
 -- @return LilyPond time signature string
@@ -243,9 +251,7 @@ meter_to_lilypond = function(meter)
   if not meter then
     return '\\time 4/4'
   end
-  local signature = meter:time_signature()
-  return compat.format('\\time %d/%d',
-    signature.numerator, signature.denominator)
+  return signature_to_lilypond(meter:time_signature())
 end
 
 --- Convert tempo to LilyPond tempo marking.
@@ -266,32 +272,6 @@ tempo_to_lilypond = function(tempo)
   end
 end
 
-local KEY_MODES = {
-  {Mode.major, 'major'},
-  {Mode.minor, 'minor'},
-  {Mode.dorian, 'dorian'},
-  {Mode.phrygian, 'phrygian'},
-  {Mode.lydian, 'lydian'},
-  {Mode.mixolydian, 'mixolydian'},
-  {Mode.locrian, 'locrian'},
-}
-
---- The LilyPond mode whose key signature suits a Mode.
--- A mode with no signature of its own, such as harmonic minor, takes that of
--- minor when it has a minor third and no major third, and otherwise of major.
-local function mode_to_lilypond(mode)
-  for _, entry in ipairs(KEY_MODES) do
-    if mode.semitone_intervals == entry[1].semitone_intervals then
-      return entry[2]
-    end
-  end
-  local has = {}
-  for i = 0, compat.len(mode) - 1 do
-    has[tointeger(mode[i])] = true
-  end
-  return has[3] and not has[4] and 'minor' or 'major'
-end
-
 --- Convert a key to LilyPond key signature.
 -- @param key A Scale or key specification, or nil
 -- @return LilyPond key signature string
@@ -304,8 +284,8 @@ key_to_lilypond = function(key)
     -- Remove octave marks
     local tonic_str =
       pitch_to_lilypond(key.tonic):gsub("[',]", "")
-    return compat.format('\\key %s \\%s', tonic_str,
-      mode_to_lilypond(key.mode))
+    local _, mode_name = key_signature.key_signature_of(key)
+    return compat.format('\\key %s \\%s', tonic_str, mode_name)
   end
   return '\\key c \\major'
 end
@@ -367,13 +347,14 @@ local function gather_chords(channel)
 end
 
 --- Write the pitches of a chord, each once: "c'" or "<c' e'>".
-local function chord_pitches(chord, key)
+-- @param keys Timeline of the song's keys, which spell pitches given as numbers
+local function chord_pitches(chord, keys)
   local pitches = {}
   local previous
   for _, note in ipairs(chord.notes) do
     local index = tointeger(note.pitch)
     if index ~= previous then
-      table.insert(pitches, pitch_to_lilypond(note.pitch, key))
+      table.insert(pitches, pitch_to_lilypond(note.pitch, keys:at(note.time)))
     end
     previous = index
   end
@@ -384,7 +365,7 @@ end
 --- Share chords out so that none in a voice overlap.
 -- @return A table of voices. Each is a table of {start, finish, text}
 -- segments that fills the time from 0 to `length`; `text` is nil for silence.
-local function make_voices(chords, length, key)
+local function make_voices(chords, length, keys)
   local voices = {}
   for _, chord in ipairs(chords) do
     local voice
@@ -402,7 +383,7 @@ local function make_voices(chords, length, key)
       table.insert(voice, {start = voice.finish, finish = chord.start})
     end
     table.insert(voice, {start = chord.start, finish = chord.finish,
-                         text = chord_pitches(chord, key)})
+                         text = chord_pitches(chord, keys)})
     voice.finish = chord.finish
   end
   for _, voice in ipairs(voices) do
@@ -531,38 +512,142 @@ local function write_measure(voice, start, length, silence)
   return table.concat(output, ' ')
 end
 
+--- The tick at which the last note of a Song ends.
+local function song_finish(song)
+  local finish = 0
+  for _, channel in ipairs(song.channels) do
+    for _, figure_instance in ipairs(channel.figure_instances) do
+      for _, note in figure_instance:time_adjusted_notes() do
+        finish = math.max(finish, to_ticks(note:finish()),
+                          to_ticks(note.time) + TICKS_PER_BEAT / 16)
+      end
+    end
+  end
+  return finish
+end
+
+--- The time signature of a measure cut to a length in beats.
+-- It counts the same note value as the whole measure when it can.
+local function shortened(signature, beats)
+  local count = beats * signature.denominator / 4
+  if count % 1 == 0 then
+    return TimeSignature{numerator = math.floor(count),
+                         denominator = signature.denominator}
+  end
+  return Meter(llx.List{Pulse(beats)}):time_signature()
+end
+
+--- Divide a Song into measures.
+-- A measure that a new meter cuts short gets a signature of its own.
+-- @param finish The tick that the measures must reach
+-- @return A table of {start=ticks, length=ticks, signature=TimeSignature}
+local function make_measures(song, finish)
+  local meters = {}
+  for time, meter in timeline_of(song.meter):changes() do
+    table.insert(meters, {start = to_ticks(time),
+                          signature = meter:time_signature()})
+  end
+  local measures = {}
+  local signature = common_time
+  local start = 0
+  local next_meter = 1
+  while start < finish do
+    while meters[next_meter] and meters[next_meter].start <= start do
+      signature = meters[next_meter].signature
+      next_meter = next_meter + 1
+    end
+    local measure = {start = start, signature = signature,
+                     length = signature:duration() * TICKS_PER_BEAT}
+    local change = meters[next_meter]
+    if change and change.start < start + measure.length then
+      measure.length = change.start - start
+      measure.signature = shortened(signature,
+                                    measure.length / TICKS_PER_BEAT)
+    end
+    table.insert(measures, measure)
+    start = start + measure.length
+  end
+  return measures
+end
+
 --- Convert a channel's music content to LilyPond notation.
 -- Notes that overlap without starting and ending together go to separate
--- voices. Notes are split at bar lines and tied.
+-- voices. Notes are split at bar lines and tied. Every channel of a song is
+-- filled with rests to the same length.
 -- @param channel A Channel object
 -- @param song The parent Song object (for key/meter info)
 -- @return LilyPond music expression string
 channel_to_lilypond = function(channel, song)
   local chords = gather_chords(channel)
-  if #chords == 0 then
-    return ''
-  end
-
-  local signature = song.meter and song.meter:time_signature() or common_time
-  local measure = signature:duration() * TICKS_PER_BEAT
-  local finish = 0
+  local finish = song_finish(song)
   for _, chord in ipairs(chords) do
     finish = math.max(finish, chord.finish)
   end
-  local length = math.ceil(finish / measure) * measure
+  local measures = make_measures(song, finish)
+  local last = measures[#measures]
+  if not last then
+    return ''
+  end
 
-  local voices = {}
-  for i, voice in ipairs(make_voices(chords, length, song.key)) do
-    local measures = {}
-    for start = 0, length - measure, measure do
+  local voices = make_voices(chords, last.start + last.length,
+                             timeline_of(song.key))
+  if #voices == 0 then
+    voices[1] = {{start = 0, finish = last.start + last.length}}
+  end
+  for i, voice in ipairs(voices) do
+    local written = {}
+    for _, measure in ipairs(measures) do
       -- Only the first voice shows its rests.
-      table.insert(measures,
-        write_measure(voice, start, measure, i == 1 and 'r' or 's'))
+      table.insert(written, write_measure(voice, measure.start,
+        measure.length, i == 1 and 'r' or 's'))
     end
-    voices[i] = table.concat(measures, ' |\n  ')
+    voices[i] = table.concat(written, ' |\n  ')
   end
   if #voices == 1 then return voices[1] end
   return '<< { ' .. table.concat(voices, ' }\n  \\\\ { ') .. ' } >>'
+end
+
+--- Write the tempos, meters and keys that a Song changes to after it starts.
+-- @return Silent music with the changes at their times, or nil when there are
+-- none
+local function changes_to_lilypond(song)
+  local finish = song_finish(song)
+  local changes = {}
+  local function add(ticks, text)
+    if ticks > 0 and ticks < finish then
+      table.insert(changes, {ticks = ticks, order = #changes, text = text})
+    end
+  end
+  for time, key in timeline_of(song.key):changes() do
+    add(to_ticks(time), key_to_lilypond(key))
+  end
+  local signature
+  for _, measure in ipairs(make_measures(song, finish)) do
+    if signature ~= measure.signature then
+      add(measure.start, signature_to_lilypond(measure.signature))
+    end
+    signature = measure.signature
+  end
+  for time, tempo in timeline_of(song.tempo):changes() do
+    add(to_ticks(time), tempo_to_lilypond(tempo))
+  end
+  if #changes == 0 then return nil end
+  table.sort(changes, function(a, b)
+    if a.ticks ~= b.ticks then return a.ticks < b.ticks end
+    return a.order < b.order
+  end)
+  local output = {}
+  local position = 0
+  for _, change in ipairs(changes) do
+    if change.ticks > position then
+      table.insert(output, 's' .. scaled_duration(change.ticks - position))
+      position = change.ticks
+    end
+    table.insert(output, change.text)
+  end
+  -- Something must follow a change for it to take effect.
+  table.insert(output, 's' .. scaled_duration(finish - position))
+  return table.concat(output, ' ')
 end
 
 --- Convert a number to a LilyPond-safe identifier (using letters).
@@ -613,22 +698,34 @@ part_to_lilypond = function(channel, song, part_id)
   local var_name = 'part' .. safe_id .. 'Music'
   table.insert(lines, var_name .. ' = {')
   table.insert(lines, '  ' .. clef_to_lilypond(channel.clef))
-  if song.key then
-    table.insert(lines, '  ' .. key_to_lilypond(song.key))
+  local key = timeline_of(song.key):at(0)
+  if key then
+    table.insert(lines, '  ' .. key_to_lilypond(key))
   end
-  table.insert(lines, '  ' .. meter_to_lilypond(song.meter))
-  if song.tempo then
-    table.insert(lines, '  ' .. tempo_to_lilypond(song.tempo))
+  local first_measure = make_measures(song, 1)[1]
+  table.insert(lines, '  ' .. signature_to_lilypond(first_measure.signature))
+  local tempo = timeline_of(song.tempo):at(0)
+  if tempo then
+    table.insert(lines, '  ' .. tempo_to_lilypond(tempo))
   end
   table.insert(lines, '  ' .. channel_to_lilypond(channel, song))
   table.insert(lines, '}')
   table.insert(lines, '')
 
+  local music = '\\' .. var_name
+  local changes = changes_to_lilypond(song)
+  if changes then
+    local changes_name = 'part' .. safe_id .. 'Changes'
+    table.insert(lines, changes_name .. ' = { ' .. changes .. ' }')
+    table.insert(lines, '')
+    music = '<< \\' .. changes_name .. ' ' .. music .. ' >>'
+  end
+
   -- Staff definition
   table.insert(lines, 'part' .. safe_id .. 'Staff = \\new Staff \\with {')
   table.insert(lines, '  instrumentName = ' .. quote(part_name))
   table.insert(lines, '  shortInstrumentName = ' .. quote(short_name))
-  table.insert(lines, '} { \\' .. var_name .. ' }')
+  table.insert(lines, '} { ' .. music .. ' }')
 
   return table.concat(lines, '\n')
 end
