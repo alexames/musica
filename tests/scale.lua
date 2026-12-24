@@ -318,6 +318,75 @@ describe('ScaleTest', function()
     )).to.be_falsy()
   end)
 
+  it('should contain its own pitches whatever the tonic', function()
+    for _, name in ipairs{'c4', 'g4', 'd4', 'f3', 'bflat2', 'fsharp5'} do
+      for _, mode in ipairs{Mode.major, Mode.minor, Mode.locrian} do
+        local scale = Scale{tonic=Pitch[name], mode=mode}
+        expect(scale:contains(scale)).to.be_truthy()
+      end
+    end
+  end)
+
+  it('should measure membership from the tonic', function()
+    local scale = Scale{tonic=Pitch.g4, mode=Mode.major}
+    expect(scale:contains(Pitch.fsharp2)).to.be_truthy()
+    expect(scale:contains(Pitch.gflat2)).to.be_truthy()
+    expect(scale:contains(Pitch.f4)).to.be_falsy()
+    expect(scale:contains(66)).to.be_truthy()
+    expect(scale:contains(65)).to.be_falsy()
+  end)
+
+  it('should contain only the pitches that have a scale index', function()
+    local scale = Scale{tonic=Pitch.eflat4, mode=Mode.dorian}
+    for index = 0, 127 do
+      expect(scale:contains(index))
+        .to.be_equal_to(scale:to_scale_index(index) ~= nil)
+    end
+  end)
+
+  it('should reach the octave after the last note of any mode', function()
+    for _, mode in ipairs{Mode.major, Mode.whole_tone, Mode.chromatic} do
+      local scale = Scale{tonic=Pitch.d4, mode=mode}
+      local length = compat.len(mode)
+      expect(scale[length]).to.be_equal_to(Pitch.d5)
+      expect(scale[-length]).to.be_equal_to(Pitch.d3)
+    end
+  end)
+
+  it('should have twelve notes in the chromatic scale', function()
+    local scale = Scale{tonic=Pitch.c4, mode=Mode.chromatic}
+    expect(scale:get_pitches()).to.be_equal_to(
+      List{Pitch.c4, Pitch.dflat4, Pitch.d4, Pitch.eflat4, Pitch.e4,
+           Pitch.f4, Pitch.fsharp4, Pitch.g4, Pitch.aflat4, Pitch.a4,
+           Pitch.bflat4, Pitch.b4})
+    for index = 0, 127 do
+      expect(scale:to_scale_index(index)).to.be_equal_to(index - 60)
+    end
+  end)
+
+  it('should find an augmented triad on every whole tone', function()
+    local scale = Scale{tonic=Pitch.c4, mode=Mode.whole_tone}
+    for n = 0, 5 do
+      local chord = find_chord{
+        scale=scale, quality=Quality.augmented, nth=n}
+      expect(chord.root).to.be_equal_to(scale[n])
+    end
+  end)
+
+  it('should spell a whole-tone scale without triple accidentals', function()
+    local scale = Scale{tonic=Pitch.c4, mode=Mode.whole_tone}
+    expect(scale:get_pitches()).to.be_equal_to(
+      List{Pitch.c4, Pitch.d4, Pitch.e4, Pitch.fsharp4,
+           Pitch.aflat4, Pitch.bflat4})
+  end)
+
+  it('should name the problem when asked about a non-pitch', function()
+    local scale = Scale{tonic=Pitch.c4, mode=Mode.major}
+    local ok, message = pcall(function() return scale:contains('c4') end)
+    expect(ok).to.be_falsy()
+    expect(message:find('expected a Pitch', 1, true)).to_not.be_nil()
+  end)
+
   it('should convert scale to string and back to same scale', function()
     local scale = Scale{tonic=Pitch.c4, mode=Mode.major}
     expect(tovalue(tostring(scale))).to.be_equal_to(scale)

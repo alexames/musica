@@ -58,6 +58,7 @@ Mode.chromatic = Mode(llx.List{
   PitchInterval.half,
   PitchInterval.half,
   PitchInterval.half,
+  PitchInterval.half,
 })
 
 return _M

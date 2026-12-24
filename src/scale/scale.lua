@@ -1,5 +1,8 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
+--- Scales: a tonic and a mode, indexed by scale degree from 0.
+-- @module musica.scale
+
 local chord = require 'musica.chord'
 local direction = require 'musica.direction'
 local llx = require 'llx'
@@ -139,6 +142,12 @@ Scale = llx.class 'Scale' {
     return Scale{tonic=self.tonic, mode=mode}
   end,
 
+  --- Whether every pitch of `other` belongs to the scale, in any octave.
+  -- @function Scale:contains
+  -- @tparam Scale self
+  -- @tparam Pitch|number|Chord|Scale|table other A pitch, or something with
+  -- several
+  -- @treturn boolean
   contains = function(self, other)
     local other_pitch_indices
     if isinstance(other, Number) or isinstance(other, Pitch) then
@@ -147,12 +156,17 @@ Scale = llx.class 'Scale' {
       other_pitch_indices = other:get_pitches()
     elseif isinstance(other, Table) then
       other_pitch_indices = List(other)
+    else
+      error('Scale:contains: expected a Pitch, a number, a Chord, a Scale'
+        .. ' or a list of pitches, got ' .. type(other), 2)
     end
 
     local octave_interval = self._octave_interval
     local pitch_class_set = self._pitch_class_set
+    -- The set holds distances from the tonic, not absolute pitch classes.
+    local tonic_index = tointeger(self.tonic)
     for i=1, #other_pitch_indices do
-      local pc = tointeger(other_pitch_indices[i])
+      local pc = (tointeger(other_pitch_indices[i]) - tonic_index)
           % octave_interval
       if not pitch_class_set[pc] then
         return false
@@ -192,6 +206,24 @@ local FindChordArgs = Schema{
   required={'scale', 'quality'},
 }
 
+-- Whether two qualities have the same intervals in semitones, however spelled.
+local function sounds_like(a, b)
+  local a_intervals, b_intervals = a.pitch_intervals, b.pitch_intervals
+  if #a_intervals ~= #b_intervals then return false end
+  for i = 1, #a_intervals do
+    if tointeger(a_intervals[i]) ~= tointeger(b_intervals[i]) then
+      return false
+    end
+  end
+  return true
+end
+
+--- Finds a chord of a quality among the chords of a scale.
+-- Chords match by sound: a scale without seven notes cannot spell every triad
+-- in thirds, so C E Ab in a whole-tone scale is an augmented triad.
+-- @tparam table args scale, quality, nth (from 0), direction, scale_indices
+-- (default 0, 2, 4) and max_octaves
+-- @treturn Chord The chord, or nil when there is none
 function find_chord(args)
   check_arguments{args=FindChordArgs}
   local scale = args.scale
@@ -213,7 +245,7 @@ function find_chord(args)
         end, relative_scale_indices)
       local test_quality = Quality{pitches=scale[absolute_scale_indices]}
 
-      if test_quality == quality then
+      if sounds_like(test_quality, quality) then
         if number_found == nth then
           return Chord{root=scale:to_pitch(root_scale_index),
                        quality=quality}
