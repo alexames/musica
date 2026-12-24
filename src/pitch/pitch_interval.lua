@@ -209,6 +209,10 @@ local USUAL_NUMBERS = {[0]=0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6}
 -- @treturn PitchInterval
 function interval_of(value)
   if isinstance(value, PitchInterval) then return value end
+  if type(value) ~= 'number' or value % 1 ~= 0 then
+    error('Expected a PitchInterval or a whole number of semitones, got '
+      .. tostring(value), 2)
+  end
   return PitchInterval{
     number=USUAL_NUMBERS[value % 12] + 7 * compat.floordiv(value, 12),
     semitone_interval=value}

@@ -310,6 +310,7 @@ describe('Transposition', function()
     expect(Pitch.c4:transpose(third)).to.be_equal_to(Pitch.eflat4)
     expect(Pitch.c4:transpose(3)).to.be_equal_to(Pitch.eflat4)
     expect(Pitch.c4:transpose(-2)).to.be_equal_to(Pitch.bflat3)
+    expect(function() Pitch.c4:transpose(1.5) end).to.throw()
     for semitones = -25, 25 do
       expect(tointeger(Pitch.e4:transpose(semitones)))
         .to.be_equal_to(64 + semitones)
