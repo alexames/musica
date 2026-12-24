@@ -6,8 +6,16 @@ on:
     tags:
       - 'v*'
 
+# Runs one at a time, so an older commit cannot publish over a newer one.
+concurrency:
+  group: publish-${{ github.ref }}
+
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   publish:
+    needs: ci
     uses: alexames/luarocks-repository/.github/workflows/publish.yml@main
     with:
       package-name: musica
