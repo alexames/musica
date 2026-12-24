@@ -1,5 +1,6 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
+local beat = require 'musica.beat'
 local llx = require 'llx'
 local note = require 'musica.note'
 local tostringf_module = require 'llx.tostringf'
@@ -10,6 +11,7 @@ local _ENV, _M = llx.environment.create_module_environment()
 
 local check_arguments = llx.check_arguments
 local class = llx.class
+local exact_beats = beat.exact_beats
 local map = llx.functional.map
 local Note = note.Note
 
@@ -26,7 +28,7 @@ local FigureArgs = llx.Schema{
 Figure = class 'Figure' {
   __init = function(self, args)
     check_arguments{self=Figure, args=FigureArgs}
-    self.duration = args.duration
+    self.duration = args.duration and exact_beats(args.duration)
     local notes = args.notes
     local melody = args.melody
     local new_notes = llx.List{}
@@ -39,7 +41,7 @@ Figure = class 'Figure' {
       for i, note in ipairs(melody) do
         new_notes[i] = Note{pitch=note.pitch, time=time,
                             duration=note.duration, volume=note.volume}
-        time = time + new_notes[i].duration
+        time = exact_beats(time + new_notes[i].duration)
       end
     end
     self.notes = new_notes
@@ -111,7 +113,7 @@ function concatenate(figures)
       result:insert(Note{pitch=note.pitch, time=note.time + offset,
                          duration=note.duration, volume=note.volume})
     end
-    offset = offset + figure.duration
+    offset = exact_beats(offset + figure.duration)
   end
   return Figure{duration=offset, notes=result}
 end

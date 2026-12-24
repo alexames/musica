@@ -4,12 +4,14 @@
 -- Provides utilities for working with rhythmic patterns and note durations.
 -- @module musica.rhythm
 
+local beat = require 'musica.beat'
 local llx = require 'llx'
 local compat = require 'llx.compat'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
 local class = llx.class
+local exact_beats = beat.exact_beats
 local List = llx.List
 
 --- Rhythm class representing a sequence of note durations.
@@ -35,7 +37,7 @@ Rhythm = class 'Rhythm' {
   total_duration = function(self)
     local total = 0
     for _, duration in ipairs(self.durations) do
-      total = total + duration
+      total = exact_beats(total + duration)
     end
     return total
   end,
@@ -48,7 +50,7 @@ Rhythm = class 'Rhythm' {
   augment = function(self, factor)
     local new_durations = List{}
     for _, duration in ipairs(self.durations) do
-      new_durations:insert(duration * factor)
+      new_durations:insert(exact_beats(duration * factor))
     end
     return Rhythm{durations = new_durations}
   end,

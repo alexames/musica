@@ -1,5 +1,6 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
+local beat = require 'musica.beat'
 local llx = require 'llx'
 local pitch = require 'musica.pitch'
 local tostringf_module = require 'llx.tostringf'
@@ -7,6 +8,7 @@ local tostringf_module = require 'llx.tostringf'
 local _ENV, _M = llx.environment.create_module_environment()
 
 local class = llx.class
+local exact_beats = beat.exact_beats
 local isinstance = llx.isinstance
 local tointeger = llx.tointeger
 local Pitch = pitch.Pitch
@@ -53,8 +55,8 @@ Note = class 'Note' {
   __init = function(self, arg)
     llx.check_arguments{self=Note, arg=NoteArgs}
     self.pitch = coerce_pitch(arg.pitch)
-    self.time = arg.time or 0
-    self.duration = arg.duration
+    self.time = exact_beats(arg.time or 0)
+    self.duration = exact_beats(arg.duration)
     self.volume = coerce_volume(arg.volume)
   end,
 
@@ -84,7 +86,7 @@ Note = class 'Note' {
 
   --- Returns the time at which the note terminates.
   finish = function(self)
-    return self.time + self.duration
+    return exact_beats(self.time + self.duration)
   end,
 
   --- Check equality of two notes.

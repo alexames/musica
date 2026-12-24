@@ -8,6 +8,7 @@
 
 -- Require z3 before llx to avoid strict mode conflicts
 local z3 = require 'z3'
+local beat = require 'musica.beat'
 local llx = require 'llx'
 local compat = require 'llx.compat'
 
@@ -21,6 +22,7 @@ local rule_module = require 'musica.generation.rule'
 local _ENV, _M = llx.environment.create_module_environment()
 
 local class = llx.class
+local exact_beats = beat.exact_beats
 local List = llx.List
 local tointeger = llx.tointeger
 
@@ -345,7 +347,7 @@ GenerationContext = class 'GenerationContext' {
         volume = volume,
       }
       notes:insert(note)
-      time = time + duration
+      time = exact_beats(time + duration)
     end
 
     return Figure{duration = time, notes = notes}

@@ -11,7 +11,7 @@ return llx.contextlib.with(llx.lock_global_table(), function()
   return require 'llx.flatten_submodules' { --        |
     require 'musica.accidental',       -- No     | No
     require 'musica.articulation',     -- No     | No
-    require 'musica.beat',             -- No     | No
+    require 'musica.beat',             -- Yes    | Yes
     require 'musica.channel',          -- No     | No
     require 'musica.chord',            -- Yes    | No
     require 'musica.contour',          -- No     | No
@@ -20,7 +20,6 @@ return llx.contextlib.with(llx.lock_global_table(), function()
     require 'musica.dynamics',         -- No     | No
     require 'musica.figure',           -- Yes    | No
     require 'musica.harmony',          -- Yes    | Yes
-    require 'musica.instrument',       -- No     | No
     require 'musica.interval_quality', -- No     | No
     require 'musica.key_signature',    -- Yes    | Yes
     require 'musica.lilypond',         -- No     | No
@@ -30,7 +29,6 @@ return llx.contextlib.with(llx.lock_global_table(), function()
     require 'musica.mode',             -- Yes    | No
     require 'musica.modes',            -- No     | No
     require 'musica.note',             -- Yes    | No
-    require 'musica.pattern',          -- No     | No
     require 'musica.pitch',            -- Yes    | No
     require 'musica.pitch_class',      -- No     | No
     require 'musica.pitch_interval',   -- Yes    | No

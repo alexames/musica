@@ -1,4 +1,5 @@
 require 'musica.tests.articulation'
+require 'musica.tests.beat'
 require 'musica.tests.chord'
 require 'musica.tests.contour'
 require 'musica.tests.dynamics'

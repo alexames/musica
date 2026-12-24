@@ -5,6 +5,7 @@
 -- pitch lists and rhythmic templates.
 -- @module musica.stamper
 
+local beat = require 'musica.beat'
 local llx = require 'llx'
 local dynamics_module = require 'musica.dynamics'
 local figure = require 'musica.figure'
@@ -14,6 +15,7 @@ local rhythm_module = require 'musica.rhythm'
 local _ENV, _M = llx.environment.create_module_environment()
 
 local Dynamic = dynamics_module.Dynamic
+local exact_beats = beat.exact_beats
 local Figure = figure.Figure
 local isinstance = llx.isinstance
 local List = llx.List
@@ -26,7 +28,7 @@ local function rhythm_to_time_pairs(rhythm)
   local time = 0
   for _, dur in ipairs(rhythm.durations) do
     pairs:insert({time=time, duration=dur})
-    time = time + dur
+    time = exact_beats(time + dur)
   end
   return pairs, time
 end
@@ -39,7 +41,7 @@ local function explicit_to_time_pairs(rhythm_list)
     local t = entry.time or entry[1]
     local d = entry.duration or entry[2]
     pairs:insert({time=t, duration=d})
-    local e = t + d
+    local e = exact_beats(t + d)
     if e > max_end then max_end = e end
   end
   return pairs, max_end
