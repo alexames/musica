@@ -117,9 +117,8 @@ local function assign_midi_channels(channels)
     return assigned, {}
   end
 
-  -- groups[n] holds the parts on free[n].
-  local groups = {}
   local spans = {}
+  for _, i in ipairs(waiting) do spans[i] = busy_spans(channels[i]) end
   local function fits(group, i)
     for _, other in ipairs(group) do
       if overlaps(spans[i], spans[other]) then return false end
@@ -134,22 +133,33 @@ local function assign_midi_channels(channels)
     end
     return true
   end
-  local function find_group(i, accepts)
-    for position, group in ipairs(groups) do
-      if accepts(group, i) then return position end
+  -- @return A table whose nth item lists the parts on free[n], or nil
+  local function make_groups(first_choice, second_choice)
+    local groups = {}
+    local function find_group(i, accepts)
+      for position, group in ipairs(groups) do
+        if accepts(group, i) then return position end
+      end
+      return nil
     end
-    return nil
+    for _, i in ipairs(waiting) do
+      local position = #groups < #free and #groups + 1
+        or find_group(i, first_choice) or find_group(i, second_choice)
+      if not position then return nil end
+      groups[position] = groups[position] or {}
+      table.insert(groups[position], i)
+    end
+    return groups
   end
-  for _, i in ipairs(waiting) do
-    spans[i] = busy_spans(channels[i])
-    local position = #groups < #free and #groups + 1
-      or find_group(i, fits) or find_group(i, same_program)
-    if not position then
-      error('MIDI export: the parts need more than 16 MIDI channels', 0)
-    end
-    groups[position] = groups[position] or {}
-    table.insert(groups[position], i)
-    assigned[i] = free[position]
+  -- Parts that never overlap cannot cut each other's notes off, but parts for
+  -- one instrument may be all that fits.
+  local groups = make_groups(fits, same_program)
+    or make_groups(same_program, fits)
+  if not groups then
+    error('MIDI export: the parts need more than 16 MIDI channels', 0)
+  end
+  for position, group in ipairs(groups) do
+    for _, i in ipairs(group) do assigned[i] = free[position] end
   end
 
   local program_ticks = {}
@@ -301,18 +311,26 @@ local function note_key_of(entry)
                        entry.event.note_number)
 end
 
---- Find the notes that some begin of has no end.
--- @return A table from the key of a note to how many ends are missing
-local function count_missing_ends(entries)
-  local missing = {}
-  for _, entry in ipairs(entries) do
+--- Find where the notes of each pitch stop having an end each.
+-- @return A table from the key of a note to the position in `entries` after
+-- which ends are missing, for those that miss any
+local function find_missing_ends(entries)
+  local sounding, silent_at = {}, {}
+  for position, entry in ipairs(entries) do
     local begins, ends = note_role(entry.event)
     if begins or ends then
       local key = note_key_of(entry)
-      missing[key] = (missing[key] or 0) + (begins and 1 or -1)
+      -- The end of a note that never began does not count.
+      local count = math.max((sounding[key] or 0) + (begins and 1 or -1), 0)
+      sounding[key] = count
+      if count == 0 then silent_at[key] = position end
     end
   end
-  return missing
+  local result = {}
+  for key, count in pairs(sounding) do
+    if count > 0 then result[key] = silent_at[key] or 0 end
+  end
+  return result
 end
 
 --- Return the value of a Timeline that has only one, or the Timeline.
@@ -330,7 +348,7 @@ end
 -- @tparam MidiFile midi_file
 function add_midi_file_to_song(song, midi_file)
   local entries, track_ends = gather_events(midi_file)
-  local missing_ends = count_missing_ends(entries)
+  local missing_ends = find_missing_ends(entries)
   local parts, part_by_key = {}, {}
   local programs = {}
   -- The notes sounding, oldest first, by track, MIDI channel and number.
@@ -357,7 +375,7 @@ function add_midi_file_to_song(song, midi_file)
     if timeline:at(time) ~= value then timeline:set(time, value) end
   end
 
-  for _, entry in ipairs(entries) do
+  for position, entry in ipairs(entries) do
     local event = entry.event
     local time = entry.tick / midi_file.ticks
     local begins, ends = note_role(event)
@@ -366,7 +384,8 @@ function add_midi_file_to_song(song, midi_file)
       local notes = sounding[note_key] or {}
       sounding[note_key] = notes
       if begins then
-        if missing_ends[note_key] > 0 then
+        local missing_after = missing_ends[note_key]
+        if missing_after and position > missing_after then
           -- Ends are missing, so pairing them in order would go wrong from the
           -- first gap on. The new note ends the ones before it.
           for i = #notes, 1, -1 do table.remove(notes).finish = time end
