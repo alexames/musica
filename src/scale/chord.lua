@@ -290,8 +290,8 @@ Chord = class 'Chord' {
 -- @param args.duration Note duration (default: 1.0)
 -- @param args.time_step Time between notes (default: same as duration)
 -- @param args.volume Note volume
--- @param args.index_pattern List of chord indices from 0 (the root), or a
--- function like args.index_pattern_fn
+-- @param args.index_pattern List or iterator, such as range(-3, 3), of chord
+-- indices; 0 is the root
 -- @param args.index_pattern_fn Function that takes the number of notes and
 -- returns a list or iterator of chord indices (default: 0, 1, 2, ...)
 -- @param args.count Number of notes if using pattern function (default: the
@@ -327,9 +327,6 @@ function arpeggiate(args)
   local extension_interval = args.extension_interval or PitchInterval.octave
 
   local index_pattern_fn = args.index_pattern_fn
-  if isinstance(index_pattern, Function) then
-    index_pattern, index_pattern_fn = nil, index_pattern
-  end
   if not index_pattern then
     local count = args.count or compat.len(chord)
     if index_pattern_fn then

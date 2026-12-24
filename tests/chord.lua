@@ -323,14 +323,19 @@ describe('ArpeggiateTest', function()
       .to.be_equal_to(List{60, 64, 67, 84})
   end)
 
-  it('should accept a pattern as a List, a table or a function', function()
+  it('should accept a pattern as a List, a table or an iterator', function()
     local expected = List{67, 64, 60}
     expect(pitches_of{index_pattern=List{2, 1, 0}}).to.be_equal_to(expected)
     expect(pitches_of{index_pattern={2, 1, 0}}).to.be_equal_to(expected)
+    expect(pitches_of{index_pattern=llx.functional.range(2, -1, -1)})
+      .to.be_equal_to(expected)
+  end)
+
+  it('should make a pattern with a function', function()
+    local expected = List{67, 64, 60}
     local function descend(count)
       return llx.functional.range(count - 1, -1, -1)
     end
-    expect(pitches_of{index_pattern=descend}).to.be_equal_to(expected)
     expect(pitches_of{index_pattern_fn=descend}).to.be_equal_to(expected)
     expect(pitches_of{index_pattern_fn=function() return {2, 1, 0} end})
       .to.be_equal_to(expected)
