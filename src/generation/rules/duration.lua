@@ -141,16 +141,18 @@ TotalDurationRule = class 'TotalDurationRule' : extends(Rule) {
     local constraints = List{}
 
     if self.exact_total then
-      local exact_z3 = ctx:duration_to_z3(self.exact_total)
-      constraints:insert(sum:eq(exact_z3))
+      ctx:duration_to_z3(self.exact_total)  -- raises if out of reach
+      local lowest, highest = ctx:total_duration_to_z3(self.exact_total)
+      constraints:insert(sum:ge(lowest))
+      constraints:insert(sum:le(highest))
     else
       if self.min_total then
-        local min_z3 = ctx:duration_to_z3(self.min_total, 'min')
-        constraints:insert(sum:ge(min_z3))
+        local lowest = ctx:total_duration_to_z3(self.min_total)
+        constraints:insert(sum:ge(lowest))
       end
       if self.max_total then
-        local max_z3 = ctx:duration_to_z3(self.max_total, 'max')
-        constraints:insert(sum:le(max_z3))
+        local _, highest = ctx:total_duration_to_z3(self.max_total)
+        constraints:insert(sum:le(highest))
       end
     end
 

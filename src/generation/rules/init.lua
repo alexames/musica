@@ -12,6 +12,7 @@ return llx.contextlib.with(llx.lock_global_table(), function()
   return require 'llx.flatten_submodules' {
     require 'musica.generation.rules.boundary',
     require 'musica.generation.rules.composite',
+    require 'musica.generation.rules.contour',
     require 'musica.generation.rules.duration',
     require 'musica.generation.rules.in_scale',
     require 'musica.generation.rules.interval',

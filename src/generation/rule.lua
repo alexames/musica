@@ -14,7 +14,7 @@ local class = llx.class
 
 --- How far a duration or volume may be from what a rule asks for. Z3 works in
 -- whole units, a thousandth by default, so it cannot meet 1/3 exactly.
-TOLERANCE = 0.001
+TOLERANCE = 0.0010001
 
 --- Abstract base class for musical rules.
 -- Rules have two primary functions:

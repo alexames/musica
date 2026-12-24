@@ -115,6 +115,7 @@ build = {
       ["musica.generation.rules"] = "src/generation/rules/init.lua",
       ["musica.generation.rules.boundary"] = "src/generation/rules/boundary.lua",
       ["musica.generation.rules.composite"] = "src/generation/rules/composite.lua",
+      ["musica.generation.rules.contour"] = "src/generation/rules/contour.lua",
       ["musica.generation.rules.duration"] = "src/generation/rules/duration.lua",
       ["musica.generation.rules.in_scale"] = "src/generation/rules/in_scale.lua",
       ["musica.generation.rules.interval"] = "src/generation/rules/interval.lua",

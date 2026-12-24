@@ -11,7 +11,7 @@
 --   * realize(frame)         -> Figure         (when fully specified)
 --   * score(melody[, frame]) -> number (0=fit) (classify an existing melody)
 --   * match(melody[, frame, tol]) -> bool, score
---   * to_rule(frame)         -> Rule           (DESIGNED, deferred; see below)
+--   * to_rule([frame])       -> Rule           (generate melodies of the shape)
 --   * a .. b                 -> ContourSequence (compose into a phrase)
 --
 -- Realization reuses the very same primitives the toolkit gestures use
@@ -32,6 +32,17 @@ local Direction = direction.Direction
 local directional_contour = analysis.directional_contour
 local scale_stamper = stamper.scale_stamper
 local slot_count = stamper.slot_count
+
+--- The Z3 constraint that a pitch moves in a direction from the last.
+-- @tparam z3.expr from
+-- @tparam z3.expr to
+-- @tparam Direction towards
+-- @treturn z3.expr
+function moves(from, to, towards)
+  if towards == Direction.up then return to:gt(from) end
+  if towards == Direction.down then return to:lt(from) end
+  return to:eq(from)
+end
 
 --- Abstract base class. Subclasses MUST override `indices` (for realize) and
 -- SHOULD provide either `directions` (a per-step Direction template for the
@@ -151,19 +162,45 @@ Contour = class 'Contour' {
     return s <= (tol or 0), s
   end,
 
-  --- DESIGNED, DEFERRED. Compile this contour to a generation Rule so a Z3
-  -- solver can produce melodies of this shape. The intended mapping:
-  --   * arc          -> OvershootRule (rise above target by N then descend)
-  --   * ascend/walk  -> AllOf(StartOnPitch, EndOnPitch, InScale, Monotonic,
-  --                           MaxInterval=1 for stepwise)
-  --   * pedal        -> AllOf(InScale, every pitch == anchor)
-  --   * neighbor     -> a fixed three-pitch boundary + interval rule
-  -- A Contour is not itself a Rule; a future `ContourRule` will adapt it for
-  -- the Generator. Implemented in the z3 follow-on (kept out of the core so
-  -- contour loads without the native binding).
+  --- Whether a melody of n notes can be scored at all. Only a sequence, which
+  -- splits a melody by the lengths in its frames, rejects any.
+  -- @treturn boolean
+  accepts_length = function(self, n, frame)
+    return true
+  end,
+
+  --- The Z3 constraint that `pitches` has this shape: satisfied exactly by the
+  -- melodies that score 0. A subclass that overrides score() overrides this.
+  -- @tparam GenerationContext ctx
+  -- @tparam List pitches Z3 variables, one for each note
+  -- @tparam[opt] ContourFrame frame
+  -- @treturn z3.expr|nil The constraint, or nil when every melody fits
+  constrain = function(self, ctx, pitches, frame)
+    if self.note_count and #pitches ~= self.note_count then
+      return ctx:never()
+    end
+    local expected = self:directions(#pitches, frame)
+    if not expected then
+      error('Contour:constrain: subclass provides neither directions()'
+        .. ' nor constrain()', 2)
+    end
+    local constraints = llx.List{}
+    for i = 2, #pitches do
+      if expected[i] ~= nil then
+        constraints:insert(
+          moves(pitches[i - 1], pitches[i], expected[i]))
+      end
+    end
+    return ctx:all(constraints)
+  end,
+
+  --- Make a generation Rule, so that a Generator can produce melodies of this
+  -- shape. Needs the z3 binding.
+  -- @tparam[opt] ContourFrame frame Context for the shape, as for score()
+  -- @treturn ContourRule
   to_rule = function(self, frame)
-    error('Contour:to_rule is not yet implemented '
-      .. '(z3 generation via contours is a designed follow-on)', 2)
+    local contour_rule = require 'musica.generation.rules.contour'
+    return contour_rule.ContourRule{contour = self, frame = frame}
   end,
 
   --- Compose two contours into a phrase. `arc .. turn .. fall`.

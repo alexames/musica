@@ -21,6 +21,7 @@
 -- @module musica.contour.vocabulary
 
 local llx = require 'llx'
+local compat = require 'llx.compat'
 local analysis = require 'musica.contour.analysis'
 local contour_module = require 'musica.contour.contour'
 local direction = require 'musica.direction'
@@ -35,6 +36,7 @@ local tointeger = llx.tointeger
 local Contour = contour_module.Contour
 local direction_between = contour_module.direction_between
 local length_of = contour_module.length_of
+local moves = contour_module.moves
 local uniform_directions = contour_module.uniform_directions
 local Direction = direction.Direction
 local directional_contour = analysis.directional_contour
@@ -149,17 +151,42 @@ StepwiseWalk = class 'StepwiseWalk' : extends(Monotonic) {
     local base = Monotonic.score(self, melody, frame)
     if frame and frame.scale then
       local degrees = scale_index_contour(melody, frame.scale)
+      local count = compat.len(melody)  -- degrees may have gaps
       local big = 0
-      for i = 2, #degrees do
+      for i = 2, count do
         if degrees[i] == nil or degrees[i - 1] == nil then
           big = big + 1  -- out-of-scale (chromatic) note: not a scale step
         elseif math.abs(degrees[i] - degrees[i - 1]) > 1 then
           big = big + 1
         end
       end
-      if #degrees > 1 then base = math.max(base, big / (#degrees - 1)) end
+      if count > 1 then base = math.max(base, big / (count - 1)) end
     end
     return base
+  end,
+
+  constrain = function(self, ctx, pitches, frame)
+    local base = Monotonic.constrain(self, ctx, pitches, frame)
+    if not base or not (frame and frame.scale) then return base end
+    -- Each step joins two neighboring degrees of the scale that MIDI has.
+    local scale = frame.scale
+    local direction = self:_direction(frame)
+    local step = direction == down and -1 or direction == up and 1 or 0
+    local constraints = List{base}
+    for i = 2, #pitches do
+      local options = List{}
+      for number = 0, 127 do
+        local degree = scale:to_scale_index(number)
+        if degree then
+          options:insert(ctx:all(List{
+            pitches[i - 1]:eq(ctx:int_val(number)),
+            pitches[i]:eq(ctx:int_val(tointeger(scale[degree + step]))),
+          }))
+        end
+      end
+      constraints:insert(ctx:any(options))
+    end
+    return ctx:all(constraints)
   end,
 }
 
@@ -198,21 +225,46 @@ Arc = class 'Arc' : extends(Contour) {
     return indices
   end,
 
+  -- The directions before and after the turn.
+  _legs = function(self, frame)
+    local from = self.from or (frame and frame.anchor) or 0
+    local peak = self.peak or (frame and frame.peak)
+    local finish = self.to or (frame and frame.target) or from
+    if peak ~= nil and peak <= math.min(from, finish) then
+      return down, up
+    end
+    return up, down
+  end,
+
+  constrain = function(self, ctx, pitches, frame)
+    local first, second = self:_legs(frame)
+    -- Notes may repeat, so a leg is one that never goes the other way.
+    local function keeps(from, to, towards)
+      if towards == up then return to:ge(from) end
+      return to:le(from)
+    end
+    local options = List{}
+    for turn_index = 2, #pitches - 1 do
+      local constraints = List{
+        moves(pitches[1], pitches[turn_index], first),
+        moves(pitches[turn_index], pitches[#pitches], second),
+      }
+      for i = 2, #pitches do
+        constraints:insert(keeps(pitches[i - 1], pitches[i],
+                                 i <= turn_index and first or second))
+      end
+      options:insert(ctx:all(constraints))
+    end
+    return ctx:any(options)
+  end,
+
   -- An arc is unimodal: a run in one direction, then a run in the other. A hill
   -- (peak above the endpoints) rises then falls; a valley (peak below) falls
   -- then rises. Both the rise and the fall must occur, and once the contour
   -- turns it must not reverse again. Score is the fraction of moves that break
   -- this (plus a penalty if a required leg is missing).
   score = function(self, melody, frame)
-    local from = self.from or (frame and frame.anchor) or 0
-    local peak = self.peak or (frame and frame.peak)
-    local finish = self.to or (frame and frame.target) or from
-    local rising_first = true
-    if peak ~= nil and peak <= math.min(from, finish) then
-      rising_first = false
-    end
-    local first = rising_first and up or down
-    local second = rising_first and down or up
+    local first, second = self:_legs(frame)
 
     local dc = directional_contour(melody)
     local moves = {}
@@ -510,6 +562,18 @@ FreeScaleIndices = class 'FreeScaleIndices' : extends(Contour) {
     if total == 0 then return 0 end
     return mismatches / total
   end,
+
+  constrain = function(self, ctx, pitches, frame)
+    if #pitches ~= #self.spec_indices then return ctx:never() end
+    local constraints = List{}
+    for i = 2, #pitches do
+      for j = 1, i - 1 do
+        constraints:insert(moves(pitches[j], pitches[i],
+          direction_between(self.spec_indices[j], self.spec_indices[i])))
+      end
+    end
+    return ctx:all(constraints)
+  end,
 }
 
 function free_scale_indices(args)
@@ -564,15 +628,25 @@ ChromaticGlide = class 'ChromaticGlide' : extends(Contour) {
   -- direction the same way realize() does -- from the resolved from/to (which
   -- may come from the frame) -- so a frame-driven glide scores consistently
   -- with how it realizes, rather than from the construction-time default.
-  score = function(self, melody, frame)
+  _step = function(self, frame)
     local from = self.from or (frame and frame.anchor) or 0
     local to = self.to or (frame and frame.target)
-    local want
-    if to ~= nil then
-      want = (to >= from) and 1 or -1
-    else
-      want = (self.direction == up) and 1 or -1
+    if to ~= nil then return (to >= from) and 1 or -1 end
+    return (self.direction == up) and 1 or -1
+  end,
+
+  constrain = function(self, ctx, pitches, frame)
+    if #pitches < 2 then return ctx:never() end
+    local step = ctx:int_val(self:_step(frame))
+    local constraints = List{}
+    for i = 2, #pitches do
+      constraints:insert(pitches[i]:eq(pitches[i - 1] + step))
     end
+    return ctx:all(constraints)
+  end,
+
+  score = function(self, melody, frame)
+    local want = self:_step(frame)
     local pitches = pitch_index_contour(melody)
     if #pitches < 2 then return 1 end
     local bad = 0

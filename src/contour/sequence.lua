@@ -101,6 +101,34 @@ ContourSequence = class 'ContourSequence' : extends(Contour) {
     return total / expected
   end,
 
+  accepts_length = function(self, n, frames)
+    if not self:_is_frame_list(frames) then return true end
+    local expected = 0
+    for i = 1, #self.contours do
+      if not (frames[i] and frames[i].length) then return true end
+      expected = expected + frames[i].length
+    end
+    return n == expected
+  end,
+
+  constrain = function(self, ctx, pitches, frames)
+    if not self:accepts_length(#pitches, frames) then return ctx:never() end
+    local constraints = List{}
+    local position = 0
+    for i, contour in ipairs(self.contours) do
+      local frame = self:_is_frame_list(frames) and frames[i]
+      if not (frame and frame.length) then
+        error('ContourSequence:constrain needs a list of frames, each with'
+          .. ' a length', 2)
+      end
+      local segment = List{}
+      for j = 1, frame.length do segment[j] = pitches[position + j] end
+      position = position + frame.length
+      constraints:insert(contour:constrain(ctx, segment, frame))
+    end
+    return ctx:all(constraints)
+  end,
+
   __tostring = function(self)
     return compat.format('ContourSequence<%d>', #self.contours)
   end,

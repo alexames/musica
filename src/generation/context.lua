@@ -277,6 +277,19 @@ GenerationContext = class 'GenerationContext' {
       quantize(duration, self.duration_precision, bound))
   end,
 
+  --- The whole numbers of units that a sum of durations may be to count as
+  -- `total`. Durations are rounded to units, so a sum of them can be a unit
+  -- away: three notes of 0.333 make up a beat.
+  -- @tparam GenerationContext self
+  -- @tparam number total The real total
+  -- @treturn z3.expr The lowest
+  -- @treturn z3.expr The highest
+  total_duration_to_z3 = function(self, total)
+    local precision = self.duration_precision
+    return self.z3_ctx:int_val(math.ceil((total - TOLERANCE) * precision)),
+      self.z3_ctx:int_val(math.floor((total + TOLERANCE) * precision))
+  end,
+
   --- Converts a volume Z3 value to a real number.
   -- @tparam GenerationContext self
   -- @tparam number value The Z3 integer value

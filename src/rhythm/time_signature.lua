@@ -40,6 +40,11 @@ TimeSignature = class 'TimeSignature' {
     return n > 0 and compat.band(n, n - 1) == 0
   end,
 
+  --- Returns itself, so that a TimeSignature can stand in for a Meter.
+  time_signature = function(self)
+    return self
+  end,
+
   --- Returns the length of one measure in beats (quarter notes).
   -- @return 4 for 4/4, 3 for 6/8
   duration = function(self)
