@@ -323,5 +323,5 @@ describe('FigureTest', function()
 end)
 
 if main_file() then
-  unit.run_unit_tests()
+  os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end
