@@ -84,46 +84,73 @@ local function one_of(ctx, duration, ...)
   return ctx:any(options)
 end
 
---- Holds every note to a written length, if the rules allow it.
--- @treturn boolean Whether they do
+--- The constraint that a duration is a multiple of a unit, in beats.
+-- Z3 sees at once when multiples cannot reach a total. Given only lengths to
+-- choose from, it would try every combination.
+local function multiple_of(ctx, duration, unit, name)
+  local multiple = ctx:get_z3_context():int_const(name)
+  return ctx:all(List{
+    duration:eq(ctx:int_val(units_of(ctx, unit)) * multiple),
+    multiple:ge(ctx:int_val(1)),
+  })
+end
+
+--- Holds the notes to multiples of the shortest written length that the
+-- precision has, and few notes to written lengths, as far as the rules allow.
 local function prefer_written_lengths(ctx)
   local durations = ctx:get_duration_vars()
-  local precision = ctx:get_duration_precision()
   local unit = NOTE_LENGTHS[1]
-  while unit * precision % 1 ~= 0 do unit = unit * 2 end
-  -- As multiples of a unit, Z3 sees at once when they cannot reach a total.
-  -- Given only the lengths to choose from, it would try every combination.
-  local longest = NOTE_LENGTHS[#NOTE_LENGTHS]
-  local multiples = List{}
-  for i, duration in ipairs(durations) do
-    local multiple = ctx:get_z3_context():int_const('multiple_' .. i)
-    multiples:insert(duration:eq(ctx:int_val(unit * precision) * multiple))
-    multiples:insert(multiple:ge(ctx:int_val(1)))
-    multiples:insert(multiple:le(ctx:int_val(longest / unit)))
-  end
-  if #multiples == 0 or not ctx:prefer(ctx:all(multiples)) then
-    return false
-  end
-  prefer_each(ctx, for_each(durations, function(duration)
-    return one_of(ctx, duration, NOTE_LENGTHS)
+  while unit * ctx:get_duration_precision() % 1 ~= 0 do unit = unit * 2 end
+  prefer_each(ctx, for_each(durations, function(duration, i)
+    return multiple_of(ctx, duration, unit, 'multiple_' .. i)
   end))
-  return true
+  -- With more notes this could take Z3 minutes to rule out.
+  if #durations > 0 and #durations <= 8 then
+    ctx:prefer(ctx:all(for_each(durations, function(duration)
+      return one_of(ctx, duration, NOTE_LENGTHS)
+    end)))
+  end
 end
 
 --- Adds the first of some bounds that all of the durations can keep.
-local function prefer_first_bound(ctx, method, lengths)
-  for _, length in ipairs(lengths) do
-    if length * ctx:get_duration_precision() >= 1 then
-      local bound = ctx:int_val(units_of(ctx, length))
+-- @return The position of the bound in `lengths`, or nil
+local function prefer_first_bound(ctx, method, lengths, first, last, step)
+  for i = first, last, step do
+    if lengths[i] * ctx:get_duration_precision() >= 1 then
+      local bound = ctx:int_val(units_of(ctx, lengths[i]))
       if ctx:prefer(ctx:all(for_each(ctx:get_duration_vars(),
           function(duration) return duration[method](duration, bound) end)))
-      then return end
+      then return i end
     end
+  end
+  return nil
+end
+
+--- Gives each note a length, one at a time, that is written if it can be.
+-- Settling each before the next leaves Z3 only one choice to look at.
+local function settle_lengths(ctx)
+  local solver = ctx:get_solver()
+  if solver:check() ~= 'sat' then return end
+  local model = solver:get_model()
+  local is_written = {}
+  for _, lengths in ipairs{NOTE_LENGTHS, TRIPLET_LENGTHS} do
+    for _, length in ipairs(lengths) do
+      is_written[units_of(ctx, length)] = true
+    end
+  end
+  for _, duration in ipairs(ctx:get_duration_vars()) do
+    if not is_written[model:get_value(duration)] then
+      solver:push()
+      solver:add(one_of(ctx, duration, NOTE_LENGTHS, TRIPLET_LENGTHS))
+      if solver:check() == 'sat' then model = solver:get_model() end
+      solver:pop()
+    end
+    solver:add(duration:eq(ctx:int_val(model:get_value(duration))))
   end
 end
 
 --- Gives notes the default length, or else one length, or else like lengths.
-local function prefer_even_lengths(ctx, is_written)
+local function prefer_even_lengths(ctx)
   local durations = ctx:get_duration_vars()
   if #durations == 0 then return end
   local default = ctx:int_val(units_of(ctx, DEFAULT_DURATION))
@@ -150,13 +177,18 @@ local function prefer_even_lengths(ctx, is_written)
     end
     return
   end
-  prefer_first_bound(ctx, 'le', NOTE_LENGTHS)
-  prefer_first_bound(ctx, 'ge', {1, 0.75, 0.5, 0.375, 0.25, 0.125})
-  for i, constraint in ipairs(defaults) do
-    if not ctx:prefer(constraint) and not is_written then
-      ctx:prefer(one_of(ctx, durations[i], NOTE_LENGTHS, TRIPLET_LENGTHS))
-    end
+
+  local bounds = List(NOTE_LENGTHS)
+  while #bounds < 24 do bounds:insert(bounds[#bounds - 1] * 2) end
+  local highest = prefer_first_bound(ctx, 'le', bounds, 1, #bounds, 1)
+  prefer_first_bound(ctx, 'ge', bounds, highest or #bounds, 1, -1)
+  for _, constraint in ipairs(defaults) do ctx:prefer(constraint) end
+  for _, unit in ipairs{1, 0.5, 0.25} do
+    if ctx:prefer(ctx:all(for_each(durations, function(duration, i)
+          return multiple_of(ctx, duration, unit, 'coarse_' .. unit .. i)
+        end))) then break end
   end
+  settle_lengths(ctx)
 end
 
 --- Keeps pitches in the default range, unless the rules set one of their own:
@@ -217,8 +249,8 @@ local function prefer_random_pitches(ctx, random, low_limit, high_limit)
 end
 
 --- Narrows the solver to defaults, as far as the rules allow.
-local function prefer_defaults(ctx, random, is_written)
-  prefer_even_lengths(ctx, is_written)
+local function prefer_defaults(ctx, random)
+  prefer_even_lengths(ctx)
   local volume = ctx:int_val(
     math.floor(DEFAULT_VOLUME * ctx:get_volume_precision() + 0.5))
   prefer_each(ctx, for_each(ctx:get_volume_vars(), function(variable)
@@ -294,26 +326,25 @@ Generator = class 'Generator' {
     local ctx = self:_setup_context()
     local solver = ctx:get_solver()
     local random = self.seed and random_source(self.seed)
-    local is_written = false
     if solver:check() == 'sat' then
       for _, rule in ipairs(self.rules) do
         local preference = rule.enabled and rule:preference(ctx)
         if preference then ctx:prefer(preference) end
       end
+      -- First the notes that can be longer than this, since a length that the
+      -- rules set may not be a multiple of a written one.
+      local shortest = ctx:int_val(math.max(units_of(ctx, SHORTEST), 1))
+      prefer_each(ctx, for_each(ctx:get_duration_vars(),
+        function(duration) return duration:ge(shortest) end))
       -- Holding to written lengths also keeps generate_all from trying every
       -- thousandth of a beat.
-      is_written = prefer_written_lengths(ctx)
-      if not is_written then
-        local shortest = ctx:int_val(math.max(units_of(ctx, SHORTEST), 1))
-        prefer_each(ctx, for_each(ctx:get_duration_vars(),
-          function(duration) return duration:ge(shortest) end))
-      end
+      prefer_written_lengths(ctx)
     end
     return function()
       if solver:check() ~= 'sat' then return nil end
       -- What is added here applies to this solution only.
       solver:push()
-      prefer_defaults(ctx, random, is_written)
+      prefer_defaults(ctx, random)
       solver:check()
       local model = solver:get_model()
       local figure = ctx:build_figure(model)
