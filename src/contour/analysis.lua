@@ -5,7 +5,7 @@
 -- a numeric/relational sequence describing its movement, ignoring rhythm. They
 -- are the substrate the Contour matching/scoring layer builds on. Pitch
 -- comparisons use `tointeger(note.pitch)`, so they work whether pitches are
--- Pitch objects or already-coerced MIDI integers.
+-- Pitch objects or MIDI integers.
 -- @module musica.contour.analysis
 
 local direction = require 'musica.direction'
@@ -22,7 +22,7 @@ local tointeger = llx.tointeger
 
 -- Semitone (0-11) -> diatonic letter-class index (1=C .. 7=B). Black keys are
 -- spelled as the sharp of the lower natural. Used to recover a pitch class from
--- a melody whose notes carry a coerced MIDI integer rather than a Pitch object.
+-- a melody whose notes carry a MIDI integer rather than a Pitch object.
 local SEMITONE_TO_LETTER = {
   [0]=1, [1]=1, [2]=2, [3]=2, [4]=3, [5]=4,
   [6]=4, [7]=5, [8]=5, [9]=6, [10]=6, [11]=7,
@@ -86,7 +86,7 @@ function scale_index_contour(melody, scale)
 end
 
 -- Gives the contour of a melody in pitch classes. Works on Pitch objects
--- (exact spelling via .pitch_class) and on coerced MIDI integers (best-effort
+-- (exact spelling via .pitch_class) and on MIDI integers (best-effort
 -- letter via SEMITONE_TO_LETTER).
 function pitch_class_contour(melody)
   return map(function(note)

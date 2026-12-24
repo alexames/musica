@@ -26,10 +26,13 @@ local NoteArgs = llx.Schema{
   required={'pitch', 'duration'},
 }
 
---- Coerce a pitch value to a number.
--- Accepts Pitch objects, enums, or plain numbers.
+--- Coerce a pitch value to a Pitch or a number.
+-- A Pitch is kept, since its spelling (C sharp or D flat) matters in notation.
+-- A number stays a number, and an enum becomes one.
 local function coerce_pitch(value)
-  if isinstance(value, llx.Number) then return value end
+  if isinstance(value, llx.Number) or isinstance(value, Pitch) then
+    return value
+  end
   return tointeger(value)
 end
 
@@ -41,7 +44,10 @@ local function coerce_volume(value)
   return value
 end
 
---- A note, with a pitch, time, duration and volume
+--- A note, with a pitch, time, duration and volume.
+-- The pitch is a Pitch, or a MIDI note number when the spelling is unknown;
+-- `llx.tointeger(note.pitch)` is the MIDI note number of either. Notes compare
+-- by how they sound, so C sharp equals D flat and equals 61.
 Note = class 'Note' {
   --- Initializes a Note.
   __init = function(self, arg)
@@ -69,7 +75,7 @@ Note = class 'Note' {
   --- Check equality of two notes.
   __eq = function(self, other)
     llx.check_arguments{self=Note, other=Note}
-    return self.pitch == other.pitch
+    return tointeger(self.pitch) == tointeger(other.pitch)
            and self.time == other.time
            and self.duration == other.duration
            and self.volume == other.volume
@@ -81,8 +87,10 @@ Note = class 'Note' {
     if self.time ~= other.time then
       return self.time < other.time
     end
-    if self.pitch ~= other.pitch then
-      return self.pitch < other.pitch
+    local self_pitch = tointeger(self.pitch)
+    local other_pitch = tointeger(other.pitch)
+    if self_pitch ~= other_pitch then
+      return self_pitch < other_pitch
     end
     if self.duration ~= other.duration then
       return self.duration < other.duration
