@@ -26,6 +26,11 @@ describe('Timeline', function()
     expect(timeline:at(0)).to.be_equal_to('b')
   end)
 
+  it('should find a time however it was reached', function()
+    expect(Timeline{{0.3, 'a'}}:at(0.1 + 0.2)).to.be_equal_to('a')
+    expect(Timeline{{0.1 + 0.2, 'a'}}:at(0.3)).to.be_equal_to('a')
+  end)
+
   it('should iterate in order', function()
     local text = ''
     for time, value in Timeline{{4, 'b'}, {0, 'a'}}:changes() do

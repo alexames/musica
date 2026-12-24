@@ -3,12 +3,14 @@
 --- Values that change over time, such as the tempo of a song.
 -- @module musica.timeline
 
+local beat = require 'musica.beat'
 local llx = require 'llx'
 local compat = require 'llx.compat'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
 local class = llx.class
+local exact_beats = beat.exact_beats
 local isinstance = llx.isinstance
 
 --- A value that changes at given times.
@@ -41,6 +43,7 @@ Timeline = class 'Timeline' {
     if value == nil then
       error('Timeline: a change needs a value', 2)
     end
+    time = exact_beats(time)
     local changes = self._changes
     local i = #changes
     while i > 0 and changes[i].time > time do i = i - 1 end
@@ -56,6 +59,7 @@ Timeline = class 'Timeline' {
   -- @tparam Timeline self
   -- @tparam number time Time in beats
   at = function(self, time)
+    time = exact_beats(time)
     local value
     for _, change in ipairs(self._changes) do
       if change.time > time then break end

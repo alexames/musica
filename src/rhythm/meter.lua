@@ -1,11 +1,14 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
+local beat = require 'musica.beat'
 local llx = require 'llx'
 local compat = require 'llx.compat'
 
 local time_signature_module = require 'musica.time_signature'
 
 local _ENV, _M = llx.environment.create_module_environment()
+
+local exact_beats = beat.exact_beats
 
 local class = llx.class
 local isinstance = llx.isinstance
@@ -78,7 +81,7 @@ Meter = class 'Meter' {
   duration = function(self)
     local total = 0
     for _, pulse in ipairs(self.pulseSequence) do
-      total = total + pulse.duration
+      total = exact_beats(total + pulse.duration)
     end
     return total
   end,
@@ -90,7 +93,7 @@ Meter = class 'Meter' {
 
   --- Returns the duration of a given number of measures.
   measures = function(self, numberOfMeasures)
-    return numberOfMeasures * self:duration()
+    return exact_beats(numberOfMeasures * self:duration())
   end,
 
   --- Returns the TimeSignature that writes one measure of this meter.
@@ -143,7 +146,7 @@ MeterProgression = class 'MeterProgression' {
     local total = 0
     for _, period in ipairs(self.periods) do
       local meter, measures = period[1], period[2]
-      total = total + meter:duration() * measures
+      total = exact_beats(total + meter:duration() * measures)
     end
     return total
   end,

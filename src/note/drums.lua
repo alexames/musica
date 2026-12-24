@@ -5,6 +5,7 @@
 -- pitch (MIDI note), rhythm, and volume.
 -- @module musica.drums
 
+local beat = require 'musica.beat'
 local llx = require 'llx'
 local figure = require 'musica.figure'
 local note = require 'musica.note'
@@ -12,6 +13,7 @@ local rhythm_module = require 'musica.rhythm'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
+local exact_beats = beat.exact_beats
 local Figure = figure.Figure
 local isinstance = llx.isinstance
 local List = llx.List
@@ -35,7 +37,7 @@ local function build_layer(layer, fig_duration)
     for _, dur in ipairs(rhythm.durations) do
       notes:insert(Note{pitch=pitch, time=time,
                         duration=note_duration or dur, volume=volume})
-      time = time + dur
+      time = exact_beats(time + dur)
     end
   elseif type(rhythm) == 'table' then
     -- Explicit {time, duration} pairs
