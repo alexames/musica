@@ -118,6 +118,37 @@ describe('Contour.realize', function()
     expect(pitches(figure)).to.be_equal_to({72, 76, 79})
   end)
 
+  it('raises when the shape and the rhythm differ in length', function()
+    local shapes = {
+      contour.arc{from = 0, peak = 4, to = 0},
+      contour.ascend_to{from = 0, to = 2},
+      contour.neighbor_turn{},
+      contour.zigzag{length = 3},
+      contour.free_scale_indices{indices = List{0, 1, 2}},
+      contour.chromatic_glide{from = 0, to = 2},
+    }
+    for _, shape in ipairs(shapes) do
+      for _, slots in ipairs{2, 7} do
+        local ok, message = pcall(function()
+          return shape:realize{scale = scale, rhythm = quarters(slots)}
+        end)
+        expect(ok).to.be_falsy()
+        expect(message:find('but the rhythm has ' .. slots, 1, true))
+          .to_not.be_nil()
+      end
+    end
+  end)
+
+  it('fills the rhythm with a shape of any length', function()
+    local frame = contour.ContourFrame{scale = scale, rhythm = quarters(6)}
+    expect(pitches(contour.zigzag{}:realize(frame)))
+      .to.be_equal_to(List{60, 62, 60, 62, 60, 62})
+    expect(pitches(contour.leap_then_hold{to = 4}:realize(frame)))
+      .to.be_equal_to(List{60, 67, 67, 67, 67, 67})
+    expect(pitches(contour.descend_to{}:realize(frame)))
+      .to.be_equal_to(List{60, 59, 57, 55, 53, 52})
+  end)
+
   it('a contour sequence realizes its segments end to end', function()
     local seq = contour.ascend_to{to = 2} .. contour.descend_to{to = 0}
     local frames = {
@@ -166,6 +197,17 @@ describe('Contour realize/score self-consistency', function()
     {label = 'pedal',
      contour = contour.pedal{degree = 0},
      frame = contour.ContourFrame{scale = scale, rhythm = quarters(4)}},
+    {label = 'zigzag (below, from the frame)',
+     contour = contour.zigzag{neighbor = 1},
+     frame = contour.ContourFrame{
+       scale = scale, anchor = 3, rhythm = quarters(5)}},
+    {label = 'leap_then_hold (down, from the frame)',
+     contour = contour.leap_then_hold{},
+     frame = contour.ContourFrame{
+       scale = scale, anchor = 7, target = 2, rhythm = quarters(3)}},
+    {label = 'neighbor_turn (no neighbor)',
+     contour = contour.neighbor_turn{center = 0, neighbor = 0},
+     frame = contour.ContourFrame{scale = scale, rhythm = quarters(3)}},
     {label = 'chromatic_glide (frame-driven, ascending)',
      contour = contour.chromatic_glide{},
      frame = contour.ContourFrame{scale = scale, anchor = 0, target = 2,
