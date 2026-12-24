@@ -56,6 +56,13 @@ local function parse_rhythm(rhythm)
   end
 end
 
+--- The number of notes a rhythm has room for.
+-- @tparam Rhythm|table rhythm Rhythm object or list of {time, duration} tables
+-- @treturn number
+function slot_count(rhythm)
+  return #(parse_rhythm(rhythm))
+end
+
 --- Resolve volume for a given note index.
 --
 -- Accepts:

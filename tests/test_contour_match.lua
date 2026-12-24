@@ -61,6 +61,19 @@ describe('Contour.score', function()
       .to.be_equal_to(0)
   end)
 
+  it('counts notes a fixed-length shape does not have', function()
+    local C, D, B = Pitch.c4, Pitch.d4, Pitch.b3
+    local neighbor = contour.neighbor_turn{}
+    expect(neighbor:score(melody(C, D, C, C, C, C, C)))
+      .to.be_equal_to(4 / 6)
+    expect(neighbor:score(melody(C, D))).to.be_equal_to(1 / 2)
+    expect(neighbor:score(melody(C))).to.be_equal_to(1)
+    for _, shape in ipairs{contour.double_neighbor{}, contour.turn{}} do
+      expect(shape:score(melody(C))).to.be_equal_to(1)
+      expect(shape:score(melody(C, D, B, C, D))).to.be_greater_than(0)
+    end
+  end)
+
   it('stepwise_walk penalizes leaps when a scale is supplied', function()
     local frame = contour.ContourFrame{scale = scale}
     local leaps = melody(Pitch.c4, Pitch.e4, Pitch.g4)   -- thirds, not steps

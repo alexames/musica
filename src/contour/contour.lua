@@ -22,13 +22,16 @@
 local llx = require 'llx'
 local compat = require 'llx.compat'
 local analysis = require 'musica.contour.analysis'
+local direction = require 'musica.direction'
 local stamper = require 'musica.stamper'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
 local class = llx.class
+local Direction = direction.Direction
 local directional_contour = analysis.directional_contour
 local scale_stamper = stamper.scale_stamper
+local slot_count = stamper.slot_count
 
 --- Abstract base class. Subclasses MUST override `indices` (for realize) and
 -- SHOULD provide either `directions` (a per-step Direction template for the
@@ -80,17 +83,30 @@ Contour = class 'Contour' {
     return true
   end,
 
+  --- Raise unless a shape of `count` notes fills the frame's rhythm. Dropping
+  -- or repeating notes to fit would make a different shape.
+  _check_fit = function(self, count, frame)
+    local slots = slot_count(frame.rhythm)
+    if count ~= slots then
+      error(compat.format('Contour:realize: %s has %d notes but the rhythm'
+        .. ' has %d', self.name, count, slots), 3)
+    end
+  end,
+
   --- Realize into a Figure. Reuses scale_stamper so output matches the
-  -- equivalent hand-written gesture exactly.
+  -- equivalent hand-written gesture exactly. Raises when the shape and the
+  -- rhythm differ in length, except for a pedal, which fills any rhythm.
   -- @treturn Figure
   realize = function(self, frame)
     local frame_module = require 'musica.contour.frame'
     frame = frame_module.as_frame(frame)
     local ok, err = self:is_realizable(frame)
     if not ok then error('Contour:realize: ' .. err, 2) end
+    local indices = self:indices(frame)
+    if not self.repeats then self:_check_fit(#indices, frame) end
     return scale_stamper{
       scale = frame.scale,
-      indices = self:indices(frame),
+      indices = indices,
       rhythm = frame.rhythm,
       volume = frame.volume,
       duration = frame.duration,
@@ -99,6 +115,8 @@ Contour = class 'Contour' {
 
   --- Score how well `melody` fits this shape. 0 is a perfect fit; larger is
   -- worse (the fraction of comparable steps that disagree with the template).
+  -- A subclass whose shape always has the same number of notes sets
+  -- `note_count`; each note missing or left over then counts as a mismatch.
   -- @tparam table melody array of notes (with .pitch)
   -- @treturn number
   score = function(self, melody, frame)
@@ -115,6 +133,11 @@ Contour = class 'Contour' {
         comparable = comparable + 1
         if actual[i] ~= want then mismatches = mismatches + 1 end
       end
+    end
+    if self.note_count then
+      local difference = math.abs(#melody - self.note_count)
+      comparable = comparable + difference
+      mismatches = mismatches + difference
     end
     if comparable == 0 then return 0 end
     return mismatches / comparable
@@ -161,6 +184,22 @@ function uniform_directions(n, dir)
   local template = {}
   for i = 2, n do template[i] = dir end
   return template
+end
+
+--- Shared helper for subclasses: the Direction from one degree to another.
+-- @treturn Direction
+function direction_between(from, to)
+  if to > from then return Direction.up end
+  if to < from then return Direction.down end
+  return Direction.same
+end
+
+--- Shared helper for shapes of any length: the number of notes to make, from
+-- the contour, the frame, or the room in the frame's rhythm.
+-- @treturn number|nil
+function length_of(contour, frame)
+  return contour.length or (frame and frame.length)
+    or (frame and frame.rhythm and slot_count(frame.rhythm))
 end
 
 return _M

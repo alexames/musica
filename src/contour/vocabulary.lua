@@ -33,6 +33,8 @@ local class = llx.class
 local List = llx.List
 local tointeger = llx.tointeger
 local Contour = contour_module.Contour
+local direction_between = contour_module.direction_between
+local length_of = contour_module.length_of
 local uniform_directions = contour_module.uniform_directions
 local Direction = direction.Direction
 local directional_contour = analysis.directional_contour
@@ -97,9 +99,10 @@ Monotonic = class 'Monotonic' : extends(Contour) {
       end
       return scale_walk{from = from, to = to, step = step}
     end
-    local length = self.length or (frame and frame.length)
+    local length = length_of(self, frame)
     if not length then
-      error('Contour:indices: monotonic needs a target or a length', 2)
+      error('Contour:indices: monotonic needs a target,'
+        .. ' a length or a rhythm', 2)
     end
     local dir = self:_direction(frame)
     if dir == nil then
@@ -251,6 +254,8 @@ end
 
 -- @type NeighborTurn (center -> neighbor -> center)
 NeighborTurn = class 'NeighborTurn' : extends(Contour) {
+  note_count = 3,
+
   __init = function(self, args)
     args = args or {}
     Contour.__init(self, args)
@@ -273,8 +278,10 @@ NeighborTurn = class 'NeighborTurn' : extends(Contour) {
   end,
 
   directions = function(self, n, frame)
-    local rising = self:_neighbor(frame) >= self:_center(frame)
-    return {nil, rising and up or down, rising and down or up}
+    local center, neighbor = self:_center(frame), self:_neighbor(frame)
+    return {nil,
+            direction_between(center, neighbor),
+            direction_between(neighbor, center)}
   end,
 }
 
@@ -284,6 +291,8 @@ end
 
 -- @type DoubleNeighbor (center -> upper -> lower -> center)
 DoubleNeighbor = class 'DoubleNeighbor' : extends(Contour) {
+  note_count = 4,
+
   __init = function(self, args)
     args = args or {}
     Contour.__init(self, args)
@@ -306,9 +315,9 @@ DoubleNeighbor = class 'DoubleNeighbor' : extends(Contour) {
   directions = function(self, n, frame)
     local center, upper, lower = self:_parts(frame)
     return {nil,
-            (upper >= center) and up or down,
-            (lower >= upper) and up or down,
-            (center >= lower) and up or down}
+            direction_between(center, upper),
+            direction_between(upper, lower),
+            direction_between(lower, center)}
   end,
 }
 
@@ -318,6 +327,8 @@ end
 
 -- @type Turn (gruppetto: upper -> center -> lower -> center)
 Turn = class 'Turn' : extends(Contour) {
+  note_count = 4,
+
   __init = function(self, args)
     args = args or {}
     Contour.__init(self, args)
@@ -340,9 +351,9 @@ Turn = class 'Turn' : extends(Contour) {
   directions = function(self, n, frame)
     local center, upper, lower = self:_parts(frame)
     return {nil,
-            (center >= upper) and up or down,
-            (lower >= center) and up or down,
-            (center >= lower) and up or down}
+            direction_between(upper, center),
+            direction_between(center, lower),
+            direction_between(lower, center)}
   end,
 }
 
@@ -360,10 +371,14 @@ Zigzag = class 'Zigzag' : extends(Contour) {
     self.neighbor = args.neighbor
   end,
 
-  indices = function(self, frame)
+  _parts = function(self, frame)
     local center = self.center or (frame and frame.anchor) or 0
-    local neighbor = self.neighbor or (center + 1)
-    local length = self.length or (frame and frame.length) or 4
+    return center, self.neighbor or (center + 1)
+  end,
+
+  indices = function(self, frame)
+    local center, neighbor = self:_parts(frame)
+    local length = length_of(self, frame) or 4
     local indices = List{}
     for i = 0, length - 1 do
       indices:insert((i % 2 == 0) and center or neighbor)
@@ -371,10 +386,10 @@ Zigzag = class 'Zigzag' : extends(Contour) {
     return indices
   end,
 
-  directions = function(self, n)
-    local rising = (self.neighbor or 1) >= (self.center or 0)
-    local first = rising and up or down
-    local second = rising and down or up
+  directions = function(self, n, frame)
+    local center, neighbor = self:_parts(frame)
+    local first = direction_between(center, neighbor)
+    local second = direction_between(neighbor, center)
     local template = {}
     for i = 2, n do
       template[i] = (i % 2 == 0) and first or second
@@ -393,6 +408,8 @@ end
 
 -- @type Pedal (repeat a single degree; scale_stamper repeats it across slots)
 Pedal = class 'Pedal' : extends(Contour) {
+  repeats = true,
+
   __init = function(self, args)
     args = args or {}
     Contour.__init(self, args)
@@ -434,17 +451,16 @@ LeapThenHold = class 'LeapThenHold' : extends(Contour) {
     if to == nil then
       error('Contour:indices: leap_then_hold needs a target', 2)
     end
-    local length = self.length or (frame and frame.length) or 2
+    local length = length_of(self, frame) or 2
     local indices = List{from}
     for i = 2, length do indices:insert(to) end
     return indices
   end,
 
-  directions = function(self, n)
-    local from = self.from or 0
-    local to = self.to or (from + self.min_leap)
-    local leap = (to >= from) and up or down
-    local template = {[2] = leap}
+  directions = function(self, n, frame)
+    local from = start_index(self, frame)
+    local to = self.to or (frame and frame.target) or (from + self.min_leap)
+    local template = {[2] = direction_between(from, to)}
     for i = 3, n do template[i] = same end
     return template
   end,
@@ -537,6 +553,7 @@ ChromaticGlide = class 'ChromaticGlide' : extends(Contour) {
       pitches:insert(pitch)
       pitch = pitch + step
     end
+    self:_check_fit(#pitches, frame)
     return stamper.stamper{
       pitches = pitches, rhythm = frame.rhythm,
       volume = frame.volume, duration = frame.duration,
