@@ -8,6 +8,12 @@ local main_file = llx.main_file
 _ENV = unit.create_test_env(_ENV)
 
 describe('TimeSignatureTests', function()
+  it('should require a whole numerator', function()
+    expect(function()
+      TimeSignature{numerator=3.5, denominator=4}
+    end).to.throw()
+  end)
+
   it('should create 4/4 time signature with correct numerator', function()
     local ts = TimeSignature{numerator = 4, denominator = 4}
     expect(ts.numerator).to.be_equal_to(4)

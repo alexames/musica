@@ -2,12 +2,15 @@ local compat = require 'llx.compat'
 local unit = require 'llx.unit'
 local llx = require 'llx'
 local meter_module = require 'musica.meter'
+local time_signature_module = require 'musica.time_signature'
 
 local Meter = meter_module.Meter
 local Pulse = meter_module.Pulse
 local StressedPulse = meter_module.StressedPulse
 local UnstressedPulse = meter_module.UnstressedPulse
 local MeterProgression = meter_module.MeterProgression
+local meter_from_time_signature = meter_module.meter_from_time_signature
+local TimeSignature = time_signature_module.TimeSignature
 local List = llx.List
 local main_file = llx.main_file
 
@@ -205,6 +208,65 @@ describe('MeterProgressionTest', function()
       List{{m1, 4}, {m2, 2}})
     -- 4 measures of 4/4 (16) + 2 measures of 3/4 (6) = 22
     expect(prog:duration()).to.be_equal_to(22)
+  end)
+end)
+
+describe('Meter and TimeSignature', function()
+  local function pulses(durations)
+    local result = List{}
+    for i, duration in ipairs(durations) do
+      result[i] = Pulse(duration)
+    end
+    return Meter(result)
+  end
+
+  it('should write a meter as a time signature', function()
+    local cases = {
+      {{1, 1, 1, 1}, 4, 4},
+      {{1, 1, 1}, 3, 4},
+      {{2, 2}, 2, 2},
+      {{0.5, 0.5, 0.5, 0.5, 0.5, 0.5}, 6, 8},
+      {{1.5, 1.5}, 6, 8},
+      {{1, 1, 1.5}, 7, 8},
+      {{0.25, 0.25, 0.25}, 3, 16},
+    }
+    for _, case in ipairs(cases) do
+      expect(pulses(case[1]):time_signature()).to.be_equal_to(
+        TimeSignature{numerator=case[2], denominator=case[3]})
+    end
+  end)
+
+  it('should raise for pulses no time signature can write', function()
+    expect(function() pulses{1/3, 1/3}:time_signature() end).to.throw()
+    expect(function() pulses{}:time_signature() end).to.throw()
+  end)
+
+  it('should make 4/4 the common meter', function()
+    expect(meter_from_time_signature(time_signature_module.common_time))
+      .to.be_equal_to(meter_module.common_meter)
+  end)
+
+  it('should stress every third pulse of a compound signature', function()
+    local meter = meter_from_time_signature(
+      TimeSignature{numerator=6, denominator=8})
+    local S, U = StressedPulse(0.5), UnstressedPulse(0.5)
+    expect(meter).to.be_equal_to(Meter(List{S, U, U, S, U, U}))
+  end)
+
+  it('should restore the signature a meter was made from', function()
+    for _, denominator in ipairs{2, 4, 8, 16} do
+      for numerator = 1, 13 do
+        local signature = TimeSignature{
+          numerator=numerator, denominator=denominator}
+        local meter = meter_from_time_signature(signature)
+        expect(meter:time_signature()).to.be_equal_to(signature)
+        expect(meter:duration()).to.be_equal_to(signature:duration())
+      end
+    end
+  end)
+
+  it('should reach TimeSignature from the top-level module', function()
+    expect(require 'musica'.TimeSignature).to.be_equal_to(TimeSignature)
   end)
 end)
 

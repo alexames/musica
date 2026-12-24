@@ -27,8 +27,8 @@ TimeSignature = class 'TimeSignature' {
     end
 
     -- Validate
-    if self.numerator <= 0 then
-      error('Numerator must be positive', 2)
+    if self.numerator <= 0 or self.numerator % 1 ~= 0 then
+      error('Numerator must be a positive integer', 2)
     end
     if not self:_is_power_of_two(self.denominator) then
       error('Denominator must be a power of 2', 2)
@@ -38,6 +38,12 @@ TimeSignature = class 'TimeSignature' {
   --- Check if a number is a power of 2
   _is_power_of_two = function(self, n)
     return n > 0 and compat.band(n, n - 1) == 0
+  end,
+
+  --- Returns the length of one measure in beats (quarter notes).
+  -- @return 4 for 4/4, 3 for 6/8
+  duration = function(self)
+    return self.numerator * 4 / self.denominator
   end,
 
   --- Check if this is simple meter (beats divide into 2)

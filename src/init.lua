@@ -41,6 +41,7 @@ return llx.contextlib.with(llx.lock_global_table(), function()
     require 'musica.song',             -- No     | No
     require 'musica.spiral',           -- No     | No
     require 'musica.tempo',            -- No     | No
+    require 'musica.time_signature',   -- Yes    | No
     require 'musica.util',             -- No     | No
     -- NOTE: `musica.generation` is intentionally NOT loaded here. It depends
     -- on the native z3 binding (lua-z3), which is optional and ABI-bound to
