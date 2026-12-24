@@ -32,6 +32,7 @@ local searchers = package['searchers'] or package['loaders']
 table.insert(searchers, 2, function(name)
   local file = file_for(name)
   if not file then return nil end
-  local chunk, message = loadfile(root .. file)
-  return chunk or ('\n\t' .. message)
+  -- Raise rather than return the message, which would make require move on
+  -- to an installed copy.
+  return assert(loadfile(root .. file))
 end)

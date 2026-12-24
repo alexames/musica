@@ -7,7 +7,7 @@ mkdir -p "$deps"
 for name in llx lua-midi; do
   url="https://github.com/alexames/$name.git"
   tag=$(git ls-remote --tags --refs --sort=-v:refname "$url" 'v*' \
-    | head -n 1 | sed 's|.*refs/tags/||')
+    | sed 's|.*refs/tags/||' | grep -E '^v[0-9.]+$' | head -n 1)
   echo "$name $tag"
   git clone --quiet --depth 1 --branch "$tag" "$url" "$deps/$name-checkout"
   mv "$deps/$name-checkout/src" "$deps/$name"

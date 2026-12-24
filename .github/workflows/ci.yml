@@ -86,13 +86,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # The lua-z3 rock builds Z3 itself for Windows, so compile the binding
+      # against the packaged library instead.
       - name: Install Lua and Z3
         run: |
           sudo apt-get update --quiet
-          sudo apt-get install --quiet --yes \
-            lua5.4 liblua5.4-dev libz3-dev luarocks cmake
-          luarocks install --local --lua-version 5.4 \
-            --server=https://alexames.github.io/luarocks-repository lua-z3
+          sudo apt-get install --quiet --yes lua5.4 liblua5.4-dev libz3-dev
+          mkdir "$RUNNER_TEMP/z3"
+          cd "$RUNNER_TEMP/z3"
+          git clone --quiet --depth 1 https://github.com/alexames/lua-z3.git
+          g++ -std=c++20 -O1 -shared -fPIC -o z3_native.so \
+            -I lua-z3/Source/z3/Include -I /usr/include/lua5.4 \
+            lua-z3/Source/z3/*.cpp -lz3
+          cp lua-z3/rock/z3.lua .
 
       - name: Fetch the dependencies
         run: .github/fetch_dependencies.sh "$RUNNER_TEMP/deps"
@@ -102,7 +108,7 @@ jobs:
         env:
           LUA_INIT: '@support/use_sources.lua'
         run: |
-          eval "$(luarocks path --lua-version 5.4)"
-          export LUA_PATH="$RUNNER_TEMP/deps/?.lua;$RUNNER_TEMP/deps/?/init.lua;$LUA_PATH"
+          export LUA_PATH="$RUNNER_TEMP/z3/?.lua;$LUA_PATH"
+          export LUA_CPATH="$RUNNER_TEMP/z3/?.so;;"
           lua5.4 test_generator.lua
           lua5.4 test_rules.lua

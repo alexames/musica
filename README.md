@@ -68,11 +68,11 @@ rather than an installed musica. llx and lua-midi must be installed.
 
 ```sh
 cd tests
-export LUA_INIT=@support/use_sources.lua
-for f in test_*.lua; do lua5.4 "$f" || break; done
+LUA_INIT=@support/use_sources.lua lua5.4 test_suite.lua
 ```
 
-`test_generator.lua` and `test_rules.lua` also need lua-z3. On Windows,
+Each `test_*.lua` file runs the same way. `test_generator.lua` and
+`test_rules.lua` also need lua-z3. On Windows,
 `run_tests.ps1` runs everything, taking lua-z3 from a sibling checkout.
 
 ## License
