@@ -12,6 +12,10 @@ constraint solving with [Z3](https://github.com/Z3Prover/z3).
 luarocks install --server=https://alexames.github.io/luarocks-repository musica
 ```
 
+This also installs [lua-z3](https://github.com/alexames/lua-z3). On 64-bit
+Windows that includes Z3. Elsewhere it is built, which needs CMake, a C++20
+compiler, and Z3 with its headers, such as Debian's `libz3-dev`.
+
 ## Usage
 
 Pitches, chords and scales can be written by name or built from parts:
@@ -56,8 +60,7 @@ local midi_file = song:__tomidifile()          -- midi_file:write('song.mid')
 local sheet_music = song:tolilypond().Conductor
 ```
 
-With [lua-z3](https://github.com/alexames/lua-z3), a generator writes melodies
-that keep to rules:
+A generator writes melodies that keep to rules, which Z3 solves:
 
 ```lua
 local musica = require 'musica'
@@ -86,7 +89,7 @@ What each submodule exports is also in `musica.modules`, where
 - [Lua](https://www.lua.org/) 5.1 through 5.5, or [LuaJIT](https://luajit.org/) 2.x
 - [llx](https://github.com/alexames/llx) >= 4.0 -- Lua extensions library
 - [lua-midi](https://github.com/alexames/lua-midi) >= 1.3 -- MIDI file I/O
-- [lua-z3](https://github.com/alexames/lua-z3) -- Z3 constraint solver bindings (for generation)
+- [lua-z3](https://github.com/alexames/lua-z3) >= 0.1.3 -- Z3 constraint solver bindings, which only `musica.generation` loads
 
 `musica-scm-1.rockspec` declares Lua 5.1 through 5.5;
 `musica-luajit-scm-1.rockspec` ships the same modules against LuaJIT,
@@ -123,8 +126,8 @@ ldoc .
 ## Running Tests
 
 `tests/support/use_sources.lua` makes the tests load this checkout's sources
-rather than an installed musica. llx and lua-midi must be installed. In a POSIX
-shell, this runs them all:
+rather than an installed musica. llx, lua-midi and lua-z3 must be installed. In a
+POSIX shell, this runs them all:
 
 ```sh
 cd tests
@@ -132,9 +135,9 @@ export LUA_INIT=@support/use_sources.lua
 for f in test_*.lua; do lua5.4 "$f" || echo "$f failed"; done
 ```
 
-`test_generator.lua` and `test_rules.lua` also need lua-z3, and fail without
-it. On Windows, `run_tests.ps1` runs everything, taking lua-z3 from a sibling
-checkout.
+On Windows, `run_tests.ps1` does the same, with the rocks that
+`luarocks make` installed for the project. `.github/test_versions.sh` installs
+everything on a stock Lua of any version, and runs the tests.
 
 ## License
 

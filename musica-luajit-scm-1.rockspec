@@ -31,12 +31,8 @@ dependencies = {
    "luajit >= 2.0",
    "llx-luajit >= 4.0",
    "lua-midi-luajit >= 1.3",
-   -- NOTE: `lua-z3` is an OPTIONAL dependency, required only by the
-   -- `musica.generation` submodule (Z3 constraint solving). It is not listed
-   -- here because (a) the core library must install and load without it, and
-   -- (b) the native binding is ABI-bound to the host Lua and is distributed via
-   -- the alexames/vcpkg-registry rather than public LuaRocks. Install lua-z3
-   -- separately to use musica.generation.
+   -- For musica.generation, which nothing else in musica loads.
+   "lua-z3 >= 0.1.3",
 }
 
 test = {

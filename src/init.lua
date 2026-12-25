@@ -5,10 +5,9 @@
 -- submodule in `musica.modules`, such as `musica.modules.figure.merge`. Prefer
 -- the second for a function whose name alone does not say what it works on.
 --
--- `musica.generation` is not loaded here. It needs the native z3 binding
--- (lua-z3), which is optional and tied to the binary interface of the host
--- Lua, and `require 'musica'` works with or without it. Use
--- `require 'musica.generation'` for the constraint generator.
+-- `musica.generation`, the constraint generator, is not loaded here, but by
+-- `require 'musica.generation'`. It loads lua-z3, a native module, which a
+-- program that embeds Lua may not have or allow.
 -- @module musica
 
 local llx = require 'llx'
