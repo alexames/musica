@@ -188,9 +188,9 @@ GenerationContext = class 'GenerationContext' {
 
   --- Adds a constraint to the solver.
   -- @tparam GenerationContext self
-  -- @tparam z3.expr constraint The Z3 constraint to add
+  -- @tparam z3.expr|nil constraint The Z3 constraint to add; nil adds none
   add_constraint = function(self, constraint)
-    self.solver:add(constraint)
+    if constraint then self.solver:add(constraint) end
   end,
 
   --- Joins constraints that must all hold.
@@ -225,7 +225,7 @@ GenerationContext = class 'GenerationContext' {
   -- @treturn boolean
   allows = function(self, constraint)
     self.solver:push()
-    self.solver:add(constraint)
+    self:add_constraint(constraint)
     local result = self.solver:check() == 'sat'
     self.solver:pop()
     return result
@@ -237,7 +237,7 @@ GenerationContext = class 'GenerationContext' {
   -- @treturn boolean true if it was added
   prefer = function(self, constraint)
     local is_allowed = self:allows(constraint)
-    if is_allowed then self.solver:add(constraint) end
+    if is_allowed then self:add_constraint(constraint) end
     return is_allowed
   end,
 

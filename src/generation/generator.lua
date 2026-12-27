@@ -11,6 +11,7 @@ local compat = require 'llx.compat'
 local context_module = require 'musica.generation.context'
 local pitch_module = require 'musica.pitch'
 local rule_module = require 'musica.generation.rule'
+local util = require 'musica.util'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
@@ -22,6 +23,7 @@ local decorated = llx.decorator.decorated
 
 local GenerationContext = context_module.GenerationContext
 local Pitch = pitch_module.Pitch
+local random_source = util.random_source
 local TOLERANCE = rule_module.TOLERANCE
 
 -- The values given to notes when the rules leave them open.
@@ -36,22 +38,6 @@ local NOTE_LENGTHS = {0.125, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6}
 local TRIPLET_LENGTHS = {1 / 6, 1 / 3, 2 / 3, 4 / 3}
 -- Shorter notes are only made when nothing else will do.
 local SHORTEST = 0.0625
-
---- Returns a function that gives a whole number from low to high.
--- Unlike math.random, it gives the same numbers on every Lua.
-local function random_source(seed)
-  local state = math.floor(seed) % 2147483646 + 1
-  local function advance()
-    -- Exact in a double, which is all that Lua 5.1 has.
-    state = state * 48271 % 2147483647
-    return state
-  end
-  -- Seeds close together start with numbers close together.
-  for _ = 1, 8 do advance() end
-  return function(low, high)
-    return low + advance() % (high - low + 1)
-  end
-end
 
 --- Adds all of the constraints if they can hold together, and otherwise each
 -- that can hold with those before it.
@@ -214,23 +200,35 @@ local function prefer_even_lengths(ctx, open, is_regular)
 end
 
 --- Keeps pitches in the default range, unless the rules set one of their own:
--- unless, that is, no melody can reach both of its ends.
--- @treturn boolean Whether it did
+-- unless, that is, no melody can reach both of its ends. When the rules limit
+-- one end only, the default still limits the other, if that leaves an octave.
+-- @treturn number The lowest pitch that a note may have
+-- @treturn number The highest
 local function prefer_default_range(ctx)
-  local lowest = ctx:int_val(DEFAULT_LOWEST)
-  local highest = ctx:int_val(DEFAULT_HIGHEST)
   local pitches = ctx:get_pitch_vars()
-  local function reaches(method, bound)
+  local function reaches(method, number)
+    local bound = ctx:int_val(number)
     return ctx:allows(ctx:any(for_each(pitches, function(pitch)
       return pitch[method](pitch, bound)
     end)))
   end
-  if not (reaches('le', lowest) and reaches('ge', highest)) then
-    return false
+  local function keep(method, number)
+    local bound = ctx:int_val(number)
+    return ctx:prefer(ctx:all(for_each(pitches, function(pitch)
+      return pitch[method](pitch, bound)
+    end)))
   end
-  return ctx:prefer(ctx:all(for_each(pitches, function(pitch)
-    return ctx:all(List{pitch:ge(lowest), pitch:le(highest)})
-  end)))
+  if #pitches == 0 then return 0, 127 end
+  local is_low_open = reaches('le', DEFAULT_LOWEST)
+  local is_high_open = reaches('ge', DEFAULT_HIGHEST)
+  -- Whether the rules limit an end shows in how near to it notes can be. A
+  -- scale or chord may leave out the very last ones.
+  local keeps_low = is_low_open and (is_high_open
+    or reaches('le', 5) and reaches('ge', DEFAULT_LOWEST + 12))
+  local keeps_high = is_high_open and (is_low_open
+    or reaches('ge', 122) and reaches('le', DEFAULT_HIGHEST - 12))
+  return keeps_low and keep('ge', DEFAULT_LOWEST) and DEFAULT_LOWEST or 0,
+    keeps_high and keep('le', DEFAULT_HIGHEST) and DEFAULT_HIGHEST or 127
 end
 
 --- Picks a pitch for each note at random, by halving the range it may have.
@@ -278,11 +276,8 @@ local function prefer_defaults(ctx, random, open_lengths, is_regular)
   prefer_each(ctx, for_each(ctx:get_volume_vars(), function(variable)
     return variable:eq(volume)
   end))
-  local has_range = prefer_default_range(ctx)
-  if random then
-    prefer_random_pitches(ctx, random, has_range and DEFAULT_LOWEST or 0,
-                          has_range and DEFAULT_HIGHEST or 127)
-  end
+  local lowest, highest = prefer_default_range(ctx)
+  if random then prefer_random_pitches(ctx, random, lowest, highest) end
 end
 
 --- Generator for musical figures via constraint solving.

@@ -478,6 +478,49 @@ describe('Generated figures', function()
     end
   end)
 
+  it('should keep to the default where rules limit one end only', function()
+    for _, case in ipairs{{{min_pitch=60, max_pitch=127}, 60, 84},
+                          {{min_pitch=0, max_pitch=72}, 48, 72}} do
+      for seed = 1, 3 do
+        local figure = Generator{seed=seed, context={num_notes=4},
+          rules={generation.PitchRangeRule(case[1])}}:generate_one()
+        for _, note in ipairs(figure.notes) do
+          local number = llx.tointeger(note.pitch)
+          expect(number >= case[2] and number <= case[3]).to.be_truthy()
+        end
+      end
+    end
+  end)
+
+  it('should not squeeze a melody between a rule and the default', function()
+    for _, case in ipairs{{84, 127}, {0, 48}, {80, 127}, {60, 120}, {7, 60}} do
+      local lowest, highest = 127, 0
+      for seed = 1, 4 do
+        local figure = Generator{seed=seed, context={num_notes=5},
+          rules={generation.PitchRangeRule{
+            min_pitch=case[1], max_pitch=case[2]}}}:generate_one()
+        for _, note in ipairs(figure.notes) do
+          local number = llx.tointeger(note.pitch)
+          lowest = math.min(lowest, number)
+          highest = math.max(highest, number)
+        end
+      end
+      expect(highest - lowest > 24).to.be_truthy()
+    end
+  end)
+
+  it('should make a melody of no notes', function()
+    local figure = Generator{context={num_notes=0}, rules={
+      generation.PitchRangeRule{min_pitch=60, max_pitch=72}}}:generate_one()
+    expect(#figure.notes).to.be_equal_to(0)
+  end)
+
+  it('should refuse a seed that is no number', function()
+    expect(function()
+      Generator{seed=0/0, context={num_notes=2}, rules={}}:generate_one()
+    end).to.throw()
+  end)
+
   it('should keep defaults for the notes that rules leave open', function()
     local figure = generate({
       generation.FixedDurationRule{index = 2, duration = 4},

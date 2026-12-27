@@ -61,6 +61,27 @@ function intervals_to_indices(intervals)
   return indices
 end
 
+--- Returns a function that gives a whole number from low to high.
+-- Unlike math.random, it gives the same numbers on every Lua.
+-- @tparam number seed
+-- @treturn function Takes two whole numbers, the lower first
+function random_source(seed)
+  if seed ~= seed or seed == math.huge or seed == -math.huge then
+    error('A seed must be a finite number', 2)
+  end
+  local state = math.floor(seed) % 2147483646 + 1
+  local function advance()
+    -- Exact in a double, which is all that Lua 5.1 has.
+    state = state * 48271 % 2147483647
+    return state
+  end
+  -- Seeds close together start with numbers close together.
+  for _ = 1, 8 do advance() end
+  return function(low, high)
+    return low + advance() % (high - low + 1)
+  end
+end
+
 --- Gets an extended index that wraps around with interval offset.
 -- @param index The index to look up
 -- @param indices The list of base indices
