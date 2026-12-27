@@ -105,6 +105,10 @@ local generator = generation.Generator{
 local figure = generator:generate_one()        -- nil if the rules conflict
 ```
 
+`ChordToneRule` fits a melody to a progression, `CounterpointRule` writes one
+against another melody, and `LeapRecoveryRule`, `MaxRepeatsRule`,
+`SingleClimaxRule` and `ForbiddenIntervalsRule` make it easier to sing.
+
 What each submodule exports is also in `musica.modules`, where
 `musica.modules.figure.merge` says more than `musica.merge`.
 

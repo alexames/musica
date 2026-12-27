@@ -212,6 +212,14 @@ GenerationContext = class 'GenerationContext' {
     return z3.Or(compat.unpack(constraints))
   end,
 
+  --- Returns the constraint that another does not hold.
+  -- @tparam GenerationContext self
+  -- @tparam z3.expr constraint
+  -- @treturn z3.expr
+  negate = function(self, constraint)
+    return z3.Not(constraint)
+  end,
+
   --- Returns a constraint that nothing satisfies.
   -- @tparam GenerationContext self
   -- @treturn z3.expr
