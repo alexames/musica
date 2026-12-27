@@ -51,6 +51,25 @@ TimeSignature = class 'TimeSignature' {
     return self.numerator * 4 / self.denominator
   end,
 
+  --- The time signature of a measure of this one cut to a length.
+  -- It counts the same note value when it can, and otherwise a shorter one.
+  -- @function TimeSignature:shortened
+  -- @tparam TimeSignature self
+  -- @tparam number beats Length in quarter notes
+  -- @treturn TimeSignature
+  shortened = function(self, beats)
+    local denominator = self.denominator
+    while denominator <= 128 do
+      local count = beats * denominator / 4
+      if count > 0 and count % 1 == 0 then
+        return TimeSignature{numerator = math.floor(count),
+                             denominator = denominator}
+      end
+      denominator = denominator * 2
+    end
+    error('TimeSignature:shortened: no time signature has this length', 2)
+  end,
+
   --- Check if this is simple meter (beats divide into 2)
   -- @return true if simple meter
   is_simple = function(self)
@@ -78,11 +97,11 @@ TimeSignature = class 'TimeSignature' {
   --- Get the note value that gets one beat
   -- For compound meter (6/8, 9/8, etc.), this is dotted quarter
   -- For simple meter (4/4, 3/4, etc.), this is the denominator
-  -- @return Beat unit as duration
+  -- @return Beat unit as duration in quarter notes: 1.5 for 6/8
   get_beat_unit = function(self)
     if self:is_compound() then
       -- In compound meter, beat is dotted (3 subdivisions)
-      return (4.0 / self.denominator) * 1.5
+      return (4.0 / self.denominator) * 3
     else
       return 4.0 / self.denominator
     end
