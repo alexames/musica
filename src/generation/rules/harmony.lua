@@ -229,14 +229,16 @@ CounterpointRule = class 'CounterpointRule' : extends(Rule) {
       return false, compat.format('Melody has %d notes, but the other has %d',
         #figure.notes, #others)
     end
+    local time = 0
     for i, note in ipairs(figure.notes) do
       if math.abs(note.duration - others[i].duration) > TOLERANCE then
         return false, compat.format(
           'Note %d does not last as long as the other', i)
       end
-      if math.abs(note.time - others[i].time) > sum_tolerance(i - 1) then
+      if math.abs(note.time - time) > sum_tolerance(i - 1) then
         return false, compat.format('Note %d does not start with the other', i)
       end
+      time = time + others[i].duration
       local number, other = tointeger(note.pitch), tointeger(others[i].pitch)
       if not self:_accepts(number, other) then
         return false, compat.format('Note %d (%s) does not go with %s',

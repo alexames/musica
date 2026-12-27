@@ -373,7 +373,8 @@ AllowedDurationsRule = class 'AllowedDurationsRule' : extends(Rule) {
   -- @tparam AllowedDurationsRule self
   -- @tparam table args Configuration table
   -- @tparam table args.durations Durations in beats. The precision of the
-  -- context must be able to express each.
+  -- context must be able to express each. For triplets, a duration_precision of
+  -- 960 is exact, and finds melodies of many notes much sooner than 1000.
   -- @tparam[opt='allowed_durations'] string args.name Rule name
   __init = function(self, args)
     Rule.__init(self, {
@@ -427,6 +428,10 @@ AllowedDurationsRule = class 'AllowedDurationsRule' : extends(Rule) {
       constraints[i] = ctx:any(options)
     end
     return ctx:all(constraints)
+  end,
+
+  possible_durations = function(self)
+    return self.durations
   end,
 
   --- Asks for the nearest duration to one of the list.

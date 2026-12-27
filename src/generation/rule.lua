@@ -25,9 +25,10 @@ TOTAL_TOLERANCE = 0.0010001
 --- How far the sum of so many durations may be from what a rule asks for. Each
 -- may be half a unit away, so six notes of 0.333 make up two beats.
 -- @tparam number count
--- @treturn number At least TOTAL_TOLERANCE
+-- @treturn number At least TOTAL_TOLERANCE, and less than half of the shortest
+-- written note
 function sum_tolerance(count)
-  return math.max(TOTAL_TOLERANCE, count * TOLERANCE)
+  return math.min(math.max(TOTAL_TOLERANCE, count * TOLERANCE), 0.0300001)
 end
 
 --- The semitones of an interval, or of a whole number of them.
@@ -86,6 +87,14 @@ Rule = class 'Rule' {
   -- @tparam GenerationContext ctx
   -- @treturn expr|nil
   preference = function(self, ctx)
+    return nil
+  end,
+
+  --- The only durations that a rule lets any note have, if there are few.
+  -- A Generator then chooses among these, which is much easier for Z3.
+  -- @tparam Rule self
+  -- @treturn table|nil Durations in beats
+  possible_durations = function(self)
     return nil
   end,
 

@@ -956,6 +956,30 @@ describe('Rules for harmony and melody', function()
     end
   end)
 
+  it('should fill a total with triplets', function()
+    -- This once made Z3 fail with an overflow.
+    for _, precision in ipairs{1000, 960} do
+      local rules = {G.AllowedDurationsRule{durations={1 / 3, 2 / 3, 1}},
+                     G.TotalDurationRule{exact_total=4}}
+      local figure = G.Generator{seed=1, rules=rules,
+        context={num_notes=8, duration_precision=precision}}:generate_one()
+      expect(figure).to_not.be_nil()
+      for _, rule in ipairs(rules) do
+        expect((rule:validate(figure))).to.be_truthy()
+      end
+    end
+  end)
+
+  it('should not mistake a long melody for a longer one', function()
+    local melody = {}
+    for i = 1, 300 do melody[i] = {pitch=60, duration=0.125} end
+    local figure = Figure{melody=melody}
+    expect((G.TotalDurationRule{exact_total=37.5}:validate(figure)))
+      .to.be_truthy()
+    expect((G.TotalDurationRule{exact_total=37.625}:validate(figure)))
+      .to.be_falsy()
+  end)
+
   it('should have exact durations where the precision has them', function()
     for _, rule in ipairs{
         G.RhythmRule{rhythm=musica.Rhythm{1 / 3, 1 / 3}},
