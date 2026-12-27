@@ -28,6 +28,11 @@ local FigureArgs = llx.Schema{
   },
 }
 
+--- Whether a figure has the duration that its notes gave it.
+local function is_measured(figure)
+  return figure._measured ~= nil and figure._measured == figure.duration
+end
+
 --- Notes, and the time that they take.
 -- @type Figure
 Figure = class 'Figure' {
@@ -73,9 +78,14 @@ Figure = class 'Figure' {
   end,
 
   apply = function(self, transformation)
-    local result =
-      Figure{duration=self.duration, notes=map(transformation, self.notes)}
-    result._measured = self._measured
+    return self:_remade(self.duration, map(transformation, self.notes))
+  end,
+
+  --- A figure made from this one. It merges as this one does: when nobody gave
+  -- this one a duration, nobody gave the new one its own.
+  _remade = function(self, duration, notes)
+    local result = Figure{duration=duration, notes=notes}
+    result._measured = is_measured(self) and result.duration or nil
     return result
   end,
 
@@ -114,11 +124,6 @@ Figure = class 'Figure' {
     return tostringf(self, styles.abbrev)
   end,
 }
-
---- Whether a figure has the duration that its notes gave it.
-local function is_measured(figure)
-  return figure._measured ~= nil and figure._measured == figure.duration
-end
 
 --- Plays figures together.
 -- Those that were given a duration must have the same one, which the result

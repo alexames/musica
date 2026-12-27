@@ -36,8 +36,9 @@ local CASES = {
   {'invert_in_scale', {c_major}, 'C4@0/1 A3@1/0.5 Gb3@1.5/0.5 F3@3/1'},
   {'transpose_in_scale', {c_major, -1},
    'B3@0/1 D4@1/0.5 E#4@1.5/0.5 F4@3/1'},
-  {'sequence_in_scale', {c_major, 1, 1},
-   'C4@0/1 E4@1/0.5 F#4@1.5/0.5 G4@3/1'},
+  {'sequence_in_scale', {c_major, -1, 2},
+   'C4@0/1 E4@1/0.5 F#4@1.5/0.5 G4@3/1 '
+     .. 'B3@4/1 D4@5/0.5 E#4@5.5/0.5 F4@7/1'},
   {'change_scale', {c_major, c_major:parallel(Mode.minor)},
    'C4@0/1 Eb4@1/0.5 F#4@1.5/0.5 G4@3/1'},
   {'fit_to_scale', {c_major}, 'C4@0/1 E4@1/0.5 F4@1.5/0.5 G4@3/1'},
@@ -165,7 +166,93 @@ describe('Transformations', function()
     expect(#empty:fade(0, 1).notes).to.be_equal_to(0)
   end)
 
+  it('should merge as the figures they were made from do', function()
+    local short = Figure{melody={{pitch=60, duration=1},
+                                 {pitch=62, duration=1}}}
+    local long = Figure{melody={{pitch=64, duration=3}}}
+    for _, case in ipairs(CASES) do
+      local args = case[2]
+      local function change(figure)
+        return figure[case[1]](figure, args[1], args[2], args[3])
+      end
+      local a, b = change(short), change(long)
+      expect((a + b).duration)
+        .to.be_equal_to(math.max(a.duration, b.duration))
+    end
+  end)
+
+  it('should spell notes outside a scale of five notes simply', function()
+    local pentatonic = Scale{tonic=Pitch.c4, mode=Mode.major_pentatonic}
+    local figure = Figure{melody={{pitch=Pitch.f4, duration=1},
+      {pitch=Pitch.bflat4, duration=1}, {pitch=Pitch.b4, duration=1}}}
+    expect(write(figure:transpose_in_scale(pentatonic, 0)))
+      .to.be_equal_to(write(figure))
+    expect(write(figure:transpose_in_scale(pentatonic, 5)))
+      .to.be_equal_to('F5@0/1 Bb5@1/1 B5@2/1')
+  end)
+
+  it('should keep the axis of an inversion', function()
+    local figure = Figure{melody={{pitch=Pitch.fsharp4, duration=1},
+      {pitch=Pitch.g4, duration=1}}}
+    expect(write(figure:invert_in_scale(c_major)):sub(1, 3))
+      .to.be_equal_to('F#4')
+    expect(write(melody():invert(60)))
+      .to.be_equal_to(write(melody():invert(Pitch.c4)))
+  end)
+
+  it('should split a note across the end when displaced', function()
+    local figure = Figure{melody={{pitch=60, duration=1},
+                                  {pitch=62, duration=3}}}
+    expect(write(figure:displace(2)))
+      .to.be_equal_to('62@0/2 60@2/1 62@3/1')
+  end)
+
+  it('should swing the end of a figure too', function()
+    local figure = musica.stamper{pitches={60}, rhythm=Rhythm{0.5, 0.5, 0.5}}
+    expect(figure:swing(0.75).duration).to.be_equal_to(1.75)
+  end)
+
+  it('should strike an accent once', function()
+    local accent = musica.Articulation.accent
+    local figure = Figure{melody={
+      {pitch=Pitch.c4, duration=1, articulation=accent}}}
+    for _, name in ipairs{'trill', 'add_neighbor_tones'} do
+      local notes = figure[name](figure, c_major).notes
+      expect(notes[1].articulation == accent).to.be_truthy()
+      expect(notes[2].articulation).to.be_nil()
+      expect(notes[3].articulation).to.be_nil()
+    end
+  end)
+
+  it('should stay among the notes of MIDI', function()
+    local a_major = Scale{tonic=Pitch.a4, mode=Mode.major}
+    local figure = Figure{melody={{pitch=0, duration=1}}}
+    expect(write(figure:fit_to_scale(a_major))).to.be_equal_to('1@0/1')
+  end)
+
+  it('should not fill a leap over a rest', function()
+    local figure = Figure{melody={{pitch=Pitch.c4, duration=1},
+      {duration=1}, {pitch=Pitch.e4, duration=1}}}
+    expect(figure:add_passing_tones(c_major) == figure).to.be_truthy()
+  end)
+
+  it('should take degrees that were divided', function()
+    expect(write(melody():transpose_in_scale(c_major, 4 / 4)))
+      .to.be_equal_to(write(melody():transpose_in_scale(c_major, 1)))
+  end)
+
   it('should refuse what makes no sense', function()
+    for _, call in ipairs{
+        {'sequence_in_scale', c_major, 1, 0}, {'rotate_pitches', 0.5},
+        {'rotate_pitches'}, {'transpose_in_scale', c_major, 0.5},
+        {'transpose_in_scale', c_major}, {'swing', 0 / 0}, {'fade', 0, 5},
+        {'fade', 0}, {'displace'}, {'with_rhythm'}, {'quantize', 1, 2},
+        {'vary', c_major, {amount=7}}} do
+      local figure = melody()
+      expect(function()
+        figure[call[1]](figure, call[2], call[3], call[4])
+      end).to.throw()
+    end
     expect(function() melody():stretch(0) end).to.throw()
     expect(function() melody():swing(1) end).to.throw()
     expect(function() melody():slice(2, 1) end).to.throw()

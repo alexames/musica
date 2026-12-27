@@ -74,7 +74,7 @@ local theme = musica.Figure{melody={
   {pitch=Pitch.g4, duration=2},
 }}
 
-local sequence = theme:sequence_in_scale(key, 3, -1)   -- 3 more, each lower
+local sequence = theme:sequence_in_scale(key, -1, 4)   -- 4 times, each lower
 local answer = theme:invert_in_scale(key):retrograde()
 local minor = theme:change_scale(key, key:parallel(musica.Mode.minor))
 local filled = theme:add_passing_tones(key)

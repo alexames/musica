@@ -15,6 +15,7 @@
 local beat = require 'musica.beat'
 local llx = require 'llx'
 local compat = require 'llx.compat'
+local articulation_module = require 'musica.articulation'
 local chord_module = require 'musica.chord'
 local figure_module = require 'musica.figure'
 local pitch_interval = require 'musica.pitch_interval'
@@ -24,6 +25,7 @@ local util = require 'musica.util'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
+local Articulation = articulation_module.Articulation
 local Chord = chord_module.Chord
 local exact_beats = beat.exact_beats
 local Figure = figure_module.Figure
@@ -48,6 +50,21 @@ end
 local function check_above_zero(value, name, what)
   if type(value) ~= 'number' or not (value > 0) or value == math.huge then
     error(name .. ': ' .. what .. ' must be a number above 0', 3)
+  end
+end
+
+--- Check a whole number, and return it as an integer where Lua has them.
+local function check_whole(value, name, what)
+  if type(value) ~= 'number' or value % 1 ~= 0 then
+    error(name .. ': ' .. what .. ' must be a whole number', 3)
+  end
+  return tointeger(value)
+end
+
+--- Check a number from 0 to 1.
+local function check_part(value, name, what)
+  if type(value) ~= 'number' or not (value >= 0 and value <= 1) then
+    error(name .. ': ' .. what .. ' must be a number from 0 to 1', 3)
   end
 end
 
@@ -104,7 +121,7 @@ local function rearrange_pitches(figure, source_of)
       notes:insert(there:with{pitch = note.pitch})
     end
   end
-  return Figure{duration = figure.duration, notes = notes}
+  return figure:_remade(figure.duration, notes)
 end
 
 --- The nearest degree of a scale at or below a note, and the semitones left.
@@ -127,10 +144,29 @@ end
 --- The pitch some semitones from a degree, of the same type as `like`.
 local function pitch_at(scale, index, offset, like)
   local pitch = scale:to_pitch(index)
-  if offset ~= 0 then
-    pitch = pitch + PitchInterval{number = 0, semitone_interval = offset}
+  local number = tointeger(pitch) + offset
+  if not isinstance(like, Pitch) then return number end
+  if offset == 0 then return pitch end
+  if number == tointeger(like) then return like end
+  -- Only the letters of a scale of seven notes tell how to spell the others.
+  if compat.len(scale) ~= 7 then
+    local octaves = (number - tointeger(like)) / 12
+    if octaves % 1 ~= 0 then return Pitch{midi_index = number} end
+    octaves = tointeger(octaves)
+    return like + PitchInterval{
+      number = 7 * octaves, semitone_interval = 12 * octaves}
   end
-  return isinstance(like, Pitch) and pitch or tointeger(pitch)
+  return pitch + PitchInterval{number = 0, semitone_interval = offset}
+end
+
+--- A note as the later part of one that was split: struck only once, it has no
+-- accent of its own.
+local function continued(note)
+  local mark = note.articulation
+  if mark == Articulation.accent or mark == Articulation.marcato then
+    return note:with{articulation = false}
+  end
+  return note
 end
 
 --- The first note in time.
@@ -160,31 +196,34 @@ end
 -- @treturn Figure
 function invert(figure, axis)
   check_figure(figure, 'invert')
-  if #figure.notes == 0 then return Figure(figure) end
+  if #figure.notes == 0 then return figure:_remade(figure.duration, {}) end
   axis = axis or first_note(figure).pitch
   return map_pitches(figure, function(pitch)
-    if isinstance(pitch, Pitch) and isinstance(axis, Pitch) then
-      return axis - (pitch - axis)
+    if isinstance(pitch, Pitch) then
+      local center = isinstance(axis, Pitch) and axis
+        or Pitch{midi_index = tointeger(axis)}
+      return center - (pitch - center)
     end
     return 2 * tointeger(axis) - tointeger(pitch)
   end)
 end
 
 --- Turns a melody upside down within a scale: what rose falls by as many
--- degrees.
+-- degrees. A raised note becomes a lowered one. A MIDI number outside the scale
+-- counts as raised, so inverting numbers twice may not give them back.
 -- @tparam Figure figure
 -- @tparam Scale scale
--- @tparam[opt] Pitch|number axis A pitch of the scale that stays (default: that
--- of the first note)
+-- @tparam[opt] Pitch|number axis The pitch that stays (default: that of the
+-- first note)
 -- @treturn Figure
 function invert_in_scale(figure, scale, axis)
   check_figure(figure, 'invert_in_scale')
   check_scale(scale, 'invert_in_scale')
-  if #figure.notes == 0 then return Figure(figure) end
-  local center = locate(scale, axis or first_note(figure).pitch)
+  if #figure.notes == 0 then return figure:_remade(figure.duration, {}) end
+  local center, shift = locate(scale, axis or first_note(figure).pitch)
   return map_pitches(figure, function(pitch)
     local index, offset = locate(scale, pitch)
-    return pitch_at(scale, 2 * center - index, -offset, pitch)
+    return pitch_at(scale, 2 * center - index, 2 * shift - offset, pitch)
   end)
 end
 
@@ -196,6 +235,7 @@ end
 function transpose_in_scale(figure, scale, degrees)
   check_figure(figure, 'transpose_in_scale')
   check_scale(scale, 'transpose_in_scale')
+  degrees = check_whole(degrees, 'transpose_in_scale', 'the degrees')
   return map_pitches(figure, function(pitch)
     local index, offset = locate(scale, pitch)
     return pitch_at(scale, index + degrees, offset, pitch)
@@ -218,8 +258,12 @@ end
 -- @tparam[opt=2] number count How many times the melody is heard in all
 -- @treturn Figure
 function sequence_in_scale(figure, scale, degrees, count)
+  count = check_whole(count or 2, 'sequence_in_scale', 'the count')
+  if count < 1 then
+    error('sequence_in_scale: the count must be at least 1', 2)
+  end
   local figures = List{}
-  for i = 0, (count or 2) - 1 do
+  for i = 0, count - 1 do
     figures:insert(transpose_in_scale(figure, scale, degrees * i))
   end
   return figure_module.concatenate(figures)
@@ -244,11 +288,14 @@ function change_scale(figure, from, to)
   end)
 end
 
---- The nearest number that a test accepts, the lower of two.
+--- The nearest MIDI note number that a test accepts, the lower of two.
 local function nearest(number, accepts)
   for distance = 0, 127 do
-    if accepts(number - distance) then return number - distance end
-    if accepts(number + distance) then return number + distance end
+    for _, candidate in ipairs{number - distance, number + distance} do
+      if candidate >= 0 and candidate <= 127 and accepts(candidate) then
+        return candidate
+      end
+    end
   end
   return number
 end
@@ -350,7 +397,7 @@ function retrograde(figure)
     notes[i] = note:with{time = length - note:finish()}
   end
   table.sort(notes)
-  return Figure{duration = length, notes = notes}
+  return figure:_remade(length, notes)
 end
 
 --- Plays the pitches backwards in the same rhythm. Notes that start together
@@ -376,6 +423,7 @@ end
 -- @treturn Figure
 function rotate_pitches(figure, n)
   check_figure(figure, 'rotate_pitches')
+  n = check_whole(n, 'rotate_pitches', 'the number of pitches')
   return rearrange_pitches(figure,
     function(i, count) return (i - 1 + n) % count + 1 end)
 end
@@ -417,7 +465,7 @@ function stretch(figure, factor)
     notes[i] = note:with{time = note.time * factor,
                          duration = note.duration * factor}
   end
-  return Figure{duration = figure.duration * factor, notes = notes}
+  return figure:_remade(figure.duration * factor, notes)
 end
 
 --- Plays the pitches in another rhythm. When it has more notes than the figure
@@ -427,6 +475,9 @@ end
 -- @treturn Figure
 function with_rhythm(figure, rhythm)
   check_figure(figure, 'with_rhythm')
+  if type(rhythm) ~= 'table' or not rhythm.durations then
+    error('with_rhythm: a Rhythm is needed', 2)
+  end
   local groups = chords_of(figure)
   local notes = List{}
   local time, position = 0, 0
@@ -439,25 +490,40 @@ function with_rhythm(figure, rhythm)
     end
     time = exact_beats(time + math.abs(duration))
   end
-  return Figure{duration = time, notes = notes}
+  return figure:_remade(time, notes)
 end
 
 --- Moves notes later, or earlier when negative. What goes past one end of the
--- figure comes in at the other.
+-- figure comes in at the other, and a note across the end is split there.
 -- @tparam Figure figure
 -- @tparam number beats
 -- @treturn Figure
 function displace(figure, beats)
   check_figure(figure, 'displace')
-  if #figure.notes == 0 then return Figure(figure) end
+  if type(beats) ~= 'number' or beats - beats ~= 0 then
+    error('displace: the beats must be a number', 2)
+  end
+  if #figure.notes == 0 then return figure:_remade(figure.duration, {}) end
   check_above_zero(figure.duration, 'displace', "the figure's duration")
   local notes = List{}
-  for i, note in ipairs(figure.notes) do
-    local time = exact_beats(note.time + beats)
-    notes[i] = note:with{time = time % figure.duration}
+  local length = figure.duration
+  for _, note in ipairs(figure.notes) do
+    local time = exact_beats(exact_beats(note.time + beats) % length)
+    if time >= length then time = 0 end
+    local over = exact_beats(time + note.duration - length)
+    if over > 0 then
+      notes:insert(note:with{time = time, duration = length - time})
+      -- No further than to where it starts, for a note longer than the figure.
+      if time > 0 then
+        notes:insert(continued(note):with{
+          time = 0, duration = math.min(over, time)})
+      end
+    else
+      notes:insert(note:with{time = time})
+    end
   end
   table.sort(notes)
-  return Figure{duration = figure.duration, notes = notes}
+  return figure:_remade(figure.duration, notes)
 end
 
 --- Cuts a part out of a figure. Notes are cut at its edges.
@@ -480,10 +546,11 @@ function slice(figure, start, finish)
       notes:insert(note:with{time = from - start, duration = to - from})
     end
   end
-  return Figure{duration = finish - start, notes = notes}
+  return figure:_remade(finish - start, notes)
 end
 
---- Moves the start of each note to a grid. Notes keep their durations.
+--- Moves the start of each note to a grid. Notes keep their durations, so they
+-- may overlap then, and one just before the end of the figure moves to its end.
 -- @tparam Figure figure
 -- @tparam number grid In beats: 0.25 for sixteenth notes
 -- @tparam[opt=1] number strength How far towards the grid, from 0 to 1
@@ -492,6 +559,7 @@ function quantize(figure, grid, strength)
   check_figure(figure, 'quantize')
   check_above_zero(grid, 'quantize', 'the grid')
   strength = strength or 1
+  check_part(strength, 'quantize', 'the strength')
   return figure:apply(function(note)
     local target = exact_beats(math.floor(note.time / grid + 0.5) * grid)
     return note:with{time = note.time + (target - note.time) * strength}
@@ -499,6 +567,8 @@ function quantize(figure, grid, strength)
 end
 
 --- Makes the first of each two short notes longer, and the second shorter.
+-- All times between move with them, and so does the end of the figure if it is
+-- between two such notes. Triplets are uneven after it.
 -- @tparam Figure figure
 -- @tparam[opt] number amount The part of the two that the first takes, from 0.5
 -- (even) to below 1 (default: 2/3, that is triplets)
@@ -508,7 +578,7 @@ function swing(figure, amount, unit)
   check_figure(figure, 'swing')
   amount, unit = amount or 2 / 3, unit or 0.5
   check_above_zero(unit, 'swing', 'the unit')
-  if type(amount) ~= 'number' or amount < 0.5 or amount >= 1 then
+  if type(amount) ~= 'number' or not (amount >= 0.5 and amount < 1) then
     error('swing: the amount must be from 0.5 to below 1', 2)
   end
   local function move(time)
@@ -521,10 +591,12 @@ function swing(figure, amount, unit)
     end
     return exact_beats(pair + part * 2 * unit)
   end
-  return figure:apply(function(note)
+  local notes = List{}
+  for i, note in ipairs(figure.notes) do
     local start = move(note.time)
-    return note:with{time = start, duration = move(note:finish()) - start}
-  end)
+    notes[i] = note:with{time = start, duration = move(note:finish()) - start}
+  end
+  return figure:_remade(move(figure.duration), notes)
 end
 
 --- Makes playing less even, as people are.
@@ -564,12 +636,12 @@ function fill_gaps(figure)
       notes:insert(note:with_finish(next_time))
     end
   end
-  return Figure{duration = figure.duration, notes = notes}
+  return figure:_remade(figure.duration, notes)
 end
 
---- Changes the volume evenly from the start of a figure to its end.
+--- Changes the volume evenly from the first note of a figure to the last.
 -- @tparam Figure figure
--- @tparam number|Dynamic from
+-- @tparam number|Dynamic from From 0 to 1
 -- @tparam number|Dynamic to Louder for a crescendo, softer for a diminuendo
 -- @treturn Figure
 function fade(figure, from, to)
@@ -578,6 +650,8 @@ function fade(figure, from, to)
     return type(value) == 'table' and value.volume or value
   end
   from, to = volume_of(from), volume_of(to)
+  check_part(from, 'fade', 'the first volume')
+  check_part(to, 'fade', 'the last volume')
   local groups = chords_of(figure)
   local first = groups[1] and groups[1].time
   local length = first and groups[#groups].time - first
@@ -606,7 +680,7 @@ local function rewrite_melody(figure, name, rewrite)
       notes:insert(note)
     end
   end
-  return Figure{duration = figure.duration, notes = notes}
+  return figure:_remade(figure.duration, notes)
 end
 
 --- Splits a note into equal parts with the given pitches.
@@ -616,14 +690,15 @@ local function split_note(note, pitches)
   for i, pitch in ipairs(pitches) do
     -- From the note's start, so that rounding does not add up.
     local start = exact_beats(note.time + (i - 1) * length)
-    notes[i] = note:with{pitch = pitch, time = start,
+    notes[i] = (i > 1 and continued(note) or note):with{
+      pitch = pitch, time = start,
       duration = exact_beats(note.time + i * length) - start}
   end
   return notes
 end
 
 --- Fills the leaps of a melody with the notes of the scale between them, played
--- in the second half of the note before each leap.
+-- in the second half of the note before each leap. A leap over a rest stays.
 -- @tparam Figure figure A melody
 -- @tparam Scale scale
 -- @tparam[opt=2] number largest The largest leap to fill, in degrees; 2 fills
@@ -633,7 +708,9 @@ function add_passing_tones(figure, scale, largest)
   check_scale(scale, 'add_passing_tones')
   largest = largest or 2
   return rewrite_melody(figure, 'add_passing_tones', function(note, following)
-    if not following then return {note} end
+    if not following or note:finish() < following.time then
+      return {note}
+    end
     local from, to =
       locate(scale, note.pitch), locate(scale, following.pitch)
     local distance = math.abs(to - from)
@@ -645,7 +722,8 @@ function add_passing_tones(figure, scale, largest)
       passing[i] = pitch_at(scale, from + i * step, 0, note.pitch)
     end
     local result = split_note(
-      note:with{time = note.time + half, duration = note.duration - half},
+      continued(note):with{
+        time = note.time + half, duration = note.duration - half},
       passing)
     table.insert(result, 1, note:with{duration = half})
     return result
@@ -663,7 +741,9 @@ end
 function add_neighbor_tones(figure, scale, options)
   check_scale(scale, 'add_neighbor_tones')
   options = options or {}
-  local degrees, shortest = options.degrees or 1, options.shortest or 1
+  local degrees = check_whole(
+    options.degrees or 1, 'add_neighbor_tones', 'the degrees')
+  local shortest = options.shortest or 1
   return rewrite_melody(figure, 'add_neighbor_tones', function(note)
     if note.duration < shortest then return {note} end
     local index = locate(scale, note.pitch)
@@ -671,10 +751,11 @@ function add_neighbor_tones(figure, scale, options)
     local start, finish = note.time, note:finish()
     return {
       note:with{duration = 2 * quarter},
-      note:with{pitch = pitch_at(scale, index + degrees, 0, note.pitch),
-                time = start + 2 * quarter, duration = quarter},
-      note:with{time = start + 3 * quarter,
-                duration = finish - (start + 3 * quarter)},
+      continued(note):with{
+        pitch = pitch_at(scale, index + degrees, 0, note.pitch),
+        time = start + 2 * quarter, duration = quarter},
+      continued(note):with{time = start + 3 * quarter,
+                           duration = finish - (start + 3 * quarter)},
     }
   end)
 end
@@ -715,7 +796,7 @@ function simplify(figure, every)
   for _, note in ipairs(figure.notes) do
     if exact_beats(note.time / every) % 1 == 0 then notes:insert(note) end
   end
-  return fill_gaps(Figure{duration = figure.duration, notes = notes})
+  return fill_gaps(figure:_remade(figure.duration, notes))
 end
 
 local function step_note(note, scale, random)
@@ -759,6 +840,7 @@ function vary(figure, scale, options)
   options = options or {}
   local random = random_source(options.seed or 1)
   local amount, shortest = options.amount or 0.3, options.shortest or 0.25
+  check_part(amount, 'vary', 'the amount')
   local names = options.changes or {'step', 'neighbor', 'repeat_note'}
   for _, name in ipairs(names) do
     if not CHANGES[name] then
