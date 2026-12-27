@@ -3,16 +3,22 @@
 --- Songs, and their conversion to MIDI and LilyPond.
 -- @module musica.song
 
+local beat = require 'musica.beat'
 local channel = require 'musica.channel'
 local lilypond = require 'musica.lilypond'
 local llx = require 'llx'
 local midi_conversion = require 'musica.midi_conversion'
+local tempo_module = require 'musica.tempo'
+local timeline_module = require 'musica.timeline'
 local tostringf_module = require 'llx.tostringf'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
 local Channel = channel.Channel
 local class = llx.class
+local exact_beats = beat.exact_beats
+local Tempo = tempo_module.Tempo
+local timeline_of = timeline_module.timeline_of
 local tostringf = tostringf_module.tostringf
 local styles = tostringf_module.styles
 
@@ -30,6 +36,9 @@ local styles = tostringf_module.styles
 --- A piece of music: channels, and what is needed to print or play them.
 -- `tempo` is a Tempo, `meter` a Meter or TimeSignature, and `key` a Scale. Each
 -- may instead be a Timeline of them, when it changes during the song.
+--
+-- `pickup` is the length in beats of a short first measure, if there is one. It
+-- must be a length that a time signature can have, at most a whole measure.
 Song = class 'Song' {
   __init = function(self, args)
     self.channels = args and args.channels or llx.List{}
@@ -45,6 +54,7 @@ Song = class 'Song' {
     self.tempo = args and args.tempo or nil
     self.meter = args and args.meter or nil
     self.key = args and args.key or nil
+    self.pickup = args and args.pickup or nil
     if args and args.midi_file then
       midi_conversion.add_midi_file_to_song(self, args.midi_file)
     end
@@ -58,6 +68,37 @@ Song = class 'Song' {
     local channel = Channel(instrument, args)
     self.channels:insert(channel)
     return channel
+  end,
+
+  --- Length of the song in beats: until the last figure or note ends.
+  -- @treturn number
+  duration = function(self)
+    local finish = 0
+    for _, channel in ipairs(self.channels) do
+      for _, instance in ipairs(channel.figure_instances) do
+        finish = math.max(finish,
+          instance.time + (instance.figure.duration or 0))
+        for _, note in instance:time_adjusted_notes() do
+          finish = math.max(finish, note:finish())
+        end
+      end
+    end
+    return exact_beats(finish)
+  end,
+
+  --- Length of the song in seconds, as its tempos say. Without any it is 120
+  -- beats per minute, as in MIDI.
+  -- @treturn number
+  seconds = function(self)
+    local finish = self:duration()
+    local seconds, time, tempo = 0, 0, Tempo(120)
+    for change, next_tempo in timeline_of(self.tempo):changes() do
+      if change < finish then
+        seconds = seconds + tempo:seconds(change - time)
+        time, tempo = change, next_tempo
+      end
+    end
+    return seconds + tempo:seconds(finish - time)
   end,
 
   --- Convert the Song to a MIDI file.

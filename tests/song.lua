@@ -539,6 +539,37 @@ describe('Songs and lua-midi 2', function()
     expect(#file.tracks[1]:get_notes()).to.be_equal_to(1)
   end)
 
+  it('should play articulations', function()
+    local note = read_back(song_with{{pitch=60, duration=1,
+      articulation=musica.Articulation.staccato}}).channels[1]
+      .figure_instances[1].figure.notes[1]
+    expect(note.duration).to.be_equal_to(0.5)
+  end)
+
+  it('should write a pickup as a short measure', function()
+    local song = song_with({{pitch=60, duration=7}},
+      {pickup=1, meter=musica.waltz_time})
+    local map = song:__tomidifile():get_measure_map()
+    expect(map:position_to_tick(2)).to.be_equal_to(480)
+    expect(map:position_to_tick(3)).to.be_equal_to(480 * 4)
+  end)
+
+  it('should keep a meter that starts within the pickup', function()
+    local song = song_with({{pitch=60, duration=8}}, {pickup=1,
+      meter=musica.Timeline{{0, musica.common_time}, {0.5, musica.waltz_time}}})
+    local map = song:__tomidifile():get_measure_map()
+    expect(map:position_to_tick(3)).to.be_equal_to(480 * 4)
+    song.pickup = 0
+    expect(#song:__tomidifile().tracks).to.be_equal_to(2)
+  end)
+
+  it('should know how long it lasts', function()
+    local song = song_with({{pitch=60, duration=8}},
+      {tempo=musica.Timeline{{0, musica.Tempo(60)}, {4, musica.Tempo(120)}}})
+    expect(song:duration()).to.be_equal_to(8)
+    expect(song:seconds()).to.be_equal_to(6)
+  end)
+
   it('should cut volumes to what MIDI has', function()
     local note = read_back(song_with{{pitch=60, duration=1, volume=1.3}})
       .channels[1].figure_instances[1].figure.notes[1]

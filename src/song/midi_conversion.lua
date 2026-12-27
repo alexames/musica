@@ -3,6 +3,7 @@
 --- Conversion between Song objects and MIDI files.
 -- @module musica.midi_conversion
 
+local articulation = require 'musica.articulation'
 local channel_module = require 'musica.channel'
 local figure_module = require 'musica.figure'
 local key_signature = require 'musica.key_signature'
@@ -24,6 +25,7 @@ local Note = note_module.Note
 local Tempo = tempo_module.Tempo
 local TimeSignature = time_signature_module.TimeSignature
 local isinstance = llx.isinstance
+local perform_note = articulation.perform_note
 local timeline_of = timeline_module.timeline_of
 local tointeger = llx.tointeger
 
@@ -185,6 +187,21 @@ local function assign_midi_channels(channels)
   return assigned, program_ticks
 end
 
+--- The meters of a Song, with a short measure for its pickup.
+local function meters_with_pickup(song)
+  local meters = timeline_of(song.meter)
+  if not song.pickup or song.pickup == 0 then return meters end
+  local first = meters:at(0) or time_signature_module.common_time
+  local result = timeline_module.Timeline{
+    {0, first:time_signature():shortened(song.pickup)},
+    {song.pickup, meters:at(song.pickup) or first},
+  }
+  for time, meter in meters:changes() do
+    if time >= song.pickup then result:set(time, meter) end
+  end
+  return result
+end
+
 --- Make the track that holds the title, tempo, meter and key of a Song.
 -- @return A Track, or nil when the Song has none of them
 local function make_conductor_track(song)
@@ -198,7 +215,7 @@ local function make_conductor_track(song)
     table.insert(entries, {
       tick = 0, event = midi.event.SequenceNameEvent(0, tostring(song.title))})
   end
-  add(song.meter, function(meter)
+  add(meters_with_pickup(song), function(meter)
     local signature = meter:time_signature()
     return midi.event.TimeSignatureEvent(0, {
       numerator = signature.numerator,
@@ -234,6 +251,7 @@ local function make_track(channel, midi_channel, program_ticks)
     finish = math.max(finish,
       figure_instance.time + (figure_instance.figure.duration or 0))
     for _, note in figure_instance:time_adjusted_notes() do
+      note = perform_note(note)
       local number = tointeger(note.pitch)
       local volume = math.min(math.max(note.volume, 0), 1)
       local velocity = math.floor(volume * MIDI_VOLUME_MAX + 0.5)
@@ -282,7 +300,7 @@ end
 --- Convert a Song to a MIDI file.
 -- When the Song has a tempo, meter or key, they go in a track of their own
 -- before those of the channels. Titles and the names of parts become the names
--- of tracks.
+-- of tracks. Notes are played as their articulations say.
 -- @tparam Song song
 -- @treturn MidiFile
 function song_to_midi_file(song)
