@@ -73,6 +73,38 @@ describe('RhythmTests', function()
   end)
 end)
 
+describe('Rests and even rhythms', function()
+  local musica = require 'musica'
+
+  it('should leave time for rests', function()
+    local rhythm = musica.Rhythm{1, -0.5, 0.5}
+    expect(rhythm:total_duration()).to.be_equal_to(2)
+    local figure = musica.stamper{pitches={60, 62}, rhythm=rhythm}
+    expect(figure.duration).to.be_equal_to(2)
+    expect(#figure.notes).to.be_equal_to(2)
+    expect(figure.notes[2].time).to.be_equal_to(1.5)
+    local drums = musica.drum_pattern{layers={{pitch=38, rhythm=rhythm}}}
+    expect(drums.notes[2].time).to.be_equal_to(1.5)
+  end)
+
+  it('should spread notes evenly', function()
+    local Rhythm = musica.Rhythm
+    expect(musica.euclidean_rhythm(3, 8, 1)).to.be_equal_to(Rhythm{3, 3, 2})
+    expect(musica.euclidean_rhythm(5, 8, 1))
+      .to.be_equal_to(Rhythm{2, 2, 1, 2, 1})
+    expect(musica.euclidean_rhythm(3, 8, 1, 1))
+      .to.be_equal_to(Rhythm{-2, 3, 2, 1})
+    expect(musica.euclidean_rhythm(0, 4, 1)).to.be_equal_to(Rhythm{-4})
+    expect(function() musica.euclidean_rhythm(5, 4) end).to.throw()
+  end)
+
+  it('should make tuplets and rotate', function()
+    expect(musica.tuplet(3, 2):total_duration()).to.be_equal_to(2)
+    expect(musica.Rhythm{1, 2, 3}:rotate(1))
+      .to.be_equal_to(musica.Rhythm{2, 3, 1})
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end

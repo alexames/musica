@@ -27,8 +27,8 @@ local function rhythm_to_time_pairs(rhythm)
   local pairs = List{}
   local time = 0
   for _, dur in ipairs(rhythm.durations) do
-    pairs:insert({time=time, duration=dur})
-    time = exact_beats(time + dur)
+    if dur > 0 then pairs:insert({time=time, duration=dur}) end
+    time = exact_beats(time + math.abs(dur))
   end
   return pairs, time
 end
@@ -109,6 +109,9 @@ function stamper(args)
   local mode = args.mode or 'sequential'
   local time_pairs, computed_duration = parse_rhythm(args.rhythm)
   local fig_duration = args.duration or computed_duration
+  if #pitches == 0 and #time_pairs > 0 then
+    error('stamper: at least one pitch is needed', 2)
+  end
 
   local notes = List{}
 
