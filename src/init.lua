@@ -36,6 +36,7 @@ local SUBMODULES = {
   'pitch',
   'pitch_class',
   'pitch_interval',
+  'progression',
   'quality',
   'rhythm',
   'ring',
