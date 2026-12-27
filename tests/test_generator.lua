@@ -478,6 +478,20 @@ describe('Generated figures', function()
     end
   end)
 
+  it('should keep to the default where rules limit one end only', function()
+    for _, case in ipairs{{{min_pitch=60, max_pitch=127}, 60, 84},
+                          {{min_pitch=0, max_pitch=72}, 48, 72}} do
+      for seed = 1, 3 do
+        local figure = Generator{seed=seed, context={num_notes=4},
+          rules={generation.PitchRangeRule(case[1])}}:generate_one()
+        for _, note in ipairs(figure.notes) do
+          local number = llx.tointeger(note.pitch)
+          expect(number >= case[2] and number <= case[3]).to.be_truthy()
+        end
+      end
+    end
+  end)
+
   it('should keep defaults for the notes that rules leave open', function()
     local figure = generate({
       generation.FixedDurationRule{index = 2, duration = 4},
