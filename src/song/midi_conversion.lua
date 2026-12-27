@@ -185,7 +185,7 @@ local function assign_midi_channels(channels)
   return assigned, program_ticks
 end
 
---- Make the track that holds the tempo, meter and key of a Song.
+--- Make the track that holds the title, tempo, meter and key of a Song.
 -- @return A Track, or nil when the Song has none of them
 local function make_conductor_track(song)
   local entries = {}
@@ -193,6 +193,10 @@ local function make_conductor_track(song)
     for time, value in timeline_of(changes):changes() do
       table.insert(entries, {tick = to_tick(time), event = make_event(value)})
     end
+  end
+  if song.title then
+    table.insert(entries, {
+      tick = 0, event = midi.event.SequenceNameEvent(0, song.title)})
   end
   add(song.meter, function(meter)
     local signature = meter:time_signature()
@@ -231,7 +235,15 @@ local function make_track(channel, midi_channel, program_ticks)
       figure_instance.time + (figure_instance.figure.duration or 0))
     for _, note in figure_instance:time_adjusted_notes() do
       local number = tointeger(note.pitch)
-      local velocity = math.floor(note.volume * MIDI_VOLUME_MAX + 0.5)
+      if number < 0 or number > 127 then
+        error(compat.format('MIDI export: %s is not a note that MIDI has',
+          note.pitch), 0)
+      end
+      if note.time < 0 then
+        error('MIDI export: a note starts before the song does', 0)
+      end
+      local volume = math.min(math.max(note.volume, 0), 1)
+      local velocity = math.floor(volume * MIDI_VOLUME_MAX + 0.5)
       -- A velocity of 0 would end a note, so silent notes are left out.
       if velocity > 0 then
         local tick = to_tick(note.time)
@@ -247,6 +259,10 @@ local function make_track(channel, midi_channel, program_ticks)
   end
 
   local entries = {}
+  if channel.part_name then
+    table.insert(entries, {tick = 0,
+      event = midi.event.SequenceNameEvent(0, channel.part_name)})
+  end
   if not program_ticks then
     program_ticks = channel.instrument and {0} or {}
   end
@@ -264,7 +280,8 @@ end
 
 --- Convert a Song to a MIDI file.
 -- When the Song has a tempo, meter or key, they go in a track of their own
--- before those of the channels.
+-- before those of the channels. Titles and the names of parts become the names
+-- of tracks.
 -- @tparam Song song
 -- @treturn MidiFile
 function song_to_midi_file(song)
@@ -341,12 +358,48 @@ local function simplify(timeline)
   return timeline
 end
 
+--- Return a file whose tracks play together, in ticks per beat.
+local function as_one_piece(midi_file)
+  if midi_file:is_smpte() then midi_file = midi_file:to_ticks_per_quarter() end
+  if midi_file.format == 2 and #midi_file.tracks > 1 then
+    -- Its tracks are pieces of their own, to be played one after another.
+    local pieces = {}
+    for i, track in ipairs(midi_file.tracks) do
+      pieces[i] = midi.MidiFile{format = 0, ticks = midi_file.ticks,
+                                tracks = {track}}
+    end
+    midi_file = midi.MidiFile.concatenate(pieces)
+  end
+  return midi_file
+end
+
+--- Take the title of a Song and the names of its parts from those of tracks.
+-- In a file with several tracks, the first gives the title if it has no notes.
+local function read_names(midi_file, parts)
+  local has_notes = {}
+  for _, part in ipairs(parts) do has_notes[part.track] = true end
+  local title
+  for i, track in ipairs(midi_file.tracks) do
+    local name = track:get_name()
+    if name == '' then name = nil end
+    if i == 1 and (midi_file.format == 0 or not has_notes[1]) then
+      title = name
+    else
+      for _, part in ipairs(parts) do
+        if part.track == i then part.name = name end
+      end
+    end
+  end
+  return title
+end
+
 --- Add the contents of a MIDI file to a Song.
 -- There is a Channel for each instrument on each MIDI channel of each track,
 -- with one Figure as long as the file.
 -- @tparam Song song
 -- @tparam MidiFile midi_file
 function add_midi_file_to_song(song, midi_file)
+  midi_file = as_one_piece(midi_file)
   local entries, track_ends = gather_events(midi_file)
   local missing_ends = find_missing_ends(entries)
   local parts, part_by_key = {}, {}
@@ -438,6 +491,7 @@ function add_midi_file_to_song(song, midi_file)
     if a.track ~= b.track then return a.track < b.track end
     return a.order < b.order
   end)
+  song.title = song.title or read_names(midi_file, parts)
   for _, part in ipairs(parts) do
     local percussion = part.midi_channel == PERCUSSION_CHANNEL
     local program = part.program or not percussion and 0 or nil
@@ -451,7 +505,7 @@ function add_midi_file_to_song(song, midi_file)
       })
     end
     local channel = Channel(program and midi.instrument[program],
-                            {percussion = percussion})
+                            {percussion = percussion, part_name = part.name})
     channel.figure_instances:insert(FigureInstance(0, figure))
     song.channels:insert(channel)
   end
