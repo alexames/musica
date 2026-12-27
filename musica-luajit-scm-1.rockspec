@@ -30,7 +30,7 @@ The same sources as the musica rock, declared against LuaJIT 2.x.
 dependencies = {
    "luajit >= 2.0",
    "llx-luajit >= 4.0",
-   "lua-midi-luajit >= 1.3",
+   "lua-midi-luajit >= 2.0",
    -- For musica.generation, which nothing else in musica loads.
    "lua-z3 >= 0.1.3",
 }

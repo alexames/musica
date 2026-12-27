@@ -28,7 +28,7 @@ as well as procedural music generation using constraint solving.
 dependencies = {
    "lua >= 5.1, < 5.6",
    "llx >= 4.0",
-   "lua-midi >= 1.3",
+   "lua-midi >= 2.0",
    -- For musica.generation, which nothing else in musica loads.
    "lua-z3 >= 0.1.3",
 }
