@@ -196,7 +196,7 @@ local function make_conductor_track(song)
   end
   if song.title then
     table.insert(entries, {
-      tick = 0, event = midi.event.SequenceNameEvent(0, song.title)})
+      tick = 0, event = midi.event.SequenceNameEvent(0, tostring(song.title))})
   end
   add(song.meter, function(meter)
     local signature = meter:time_signature()
@@ -235,18 +235,18 @@ local function make_track(channel, midi_channel, program_ticks)
       figure_instance.time + (figure_instance.figure.duration or 0))
     for _, note in figure_instance:time_adjusted_notes() do
       local number = tointeger(note.pitch)
-      if number < 0 or number > 127 then
-        error(compat.format('MIDI export: %s is not a note that MIDI has',
-          note.pitch), 0)
-      end
-      if note.time < 0 then
-        error('MIDI export: a note starts before the song does', 0)
-      end
       local volume = math.min(math.max(note.volume, 0), 1)
       local velocity = math.floor(volume * MIDI_VOLUME_MAX + 0.5)
       -- A velocity of 0 would end a note, so silent notes are left out.
       if velocity > 0 then
+        if number < 0 or number > 127 then
+          error(compat.format('MIDI export: %s is not a note that MIDI has',
+            note.pitch), 0)
+        end
         local tick = to_tick(note.time)
+        if tick < 0 then
+          error('MIDI export: a note starts before the song does', 0)
+        end
         table.insert(begins, {tick = tick,
           event = midi.event.NoteBeginEvent(
             0, midi_channel, number, velocity)})
@@ -261,7 +261,8 @@ local function make_track(channel, midi_channel, program_ticks)
   local entries = {}
   if channel.part_name then
     table.insert(entries, {tick = 0,
-      event = midi.event.SequenceNameEvent(0, channel.part_name)})
+      event = midi.event.SequenceNameEvent(
+        0, tostring(channel.part_name))})
   end
   if not program_ticks then
     program_ticks = channel.instrument and {0} or {}
@@ -275,7 +276,7 @@ local function make_track(channel, midi_channel, program_ticks)
   for _, entry in ipairs(begins) do table.insert(entries, entry) end
   table.insert(entries, {tick = to_tick(finish),
                          event = midi.event.EndOfTrackEvent(0, {})})
-  return midi.Track.from_absolute(entries)
+  return midi.Track.from_absolute(entries), #begins > 0
 end
 
 --- Convert a Song to a MIDI file.
@@ -290,8 +291,16 @@ function song_to_midi_file(song)
   if conductor_track then midi_file.tracks:insert(conductor_track) end
   local midi_channels, program_ticks = assign_midi_channels(song.channels)
   for i, channel in ipairs(song.channels) do
-    midi_file.tracks:insert(
-      make_track(channel, midi_channels[i], program_ticks[i]))
+    local track, has_notes =
+      make_track(channel, midi_channels[i], program_ticks[i])
+    if i == 1 and not conductor_track and channel.part_name
+        and not has_notes then
+      -- A first track without notes gives its name to the song. This one's is
+      -- that of a part.
+      midi_file.tracks:insert(midi.Track.from_absolute{
+        {tick = 0, event = midi.event.EndOfTrackEvent(0, {})}})
+    end
+    midi_file.tracks:insert(track)
   end
   return midi_file
 end
@@ -358,27 +367,50 @@ local function simplify(timeline)
   return timeline
 end
 
---- Return a file whose tracks play together, in ticks per beat.
+--- Return a track that starts with the instrument that MIDI starts with, on
+-- each MIDI channel that it plays.
+local function with_first_program(track)
+  local events, is_seen = {}, {}
+  for _, event in ipairs(track.events) do
+    if isinstance(event, midi.event.NoteBeginEvent)
+        and event.channel ~= PERCUSSION_CHANNEL
+        and not is_seen[event.channel] then
+      is_seen[event.channel] = true
+      table.insert(events,
+        midi.event.ProgramChangeEvent(0, event.channel, 0))
+    end
+  end
+  for _, event in ipairs(track.events) do table.insert(events, event) end
+  return midi.Track(events)
+end
+
+--- Return a file whose tracks play together, in ticks per beat, and the name
+-- of the first of its pieces if they were several.
 local function as_one_piece(midi_file)
   if midi_file:is_smpte() then midi_file = midi_file:to_ticks_per_quarter() end
-  if midi_file.format == 2 and #midi_file.tracks > 1 then
+  local title
+  if midi_file.format == 2 and #midi_file.tracks > 0 then
     -- Its tracks are pieces of their own, to be played one after another.
+    title = midi_file.tracks[1]:get_name() or ''
     local pieces = {}
     for i, track in ipairs(midi_file.tracks) do
+      if i > 1 then track = with_first_program(track) end
       pieces[i] = midi.MidiFile{format = 0, ticks = midi_file.ticks,
                                 tracks = {track}}
     end
     midi_file = midi.MidiFile.concatenate(pieces)
   end
-  return midi_file
+  return midi_file, title
 end
 
 --- Take the title of a Song and the names of its parts from those of tracks.
 -- In a file with several tracks, the first gives the title if it has no notes.
-local function read_names(midi_file, parts)
+-- @param[opt] title The title, if it is known; the tracks then have no names
+-- of parts
+local function read_names(midi_file, parts, title)
+  if title then return title ~= '' and title or nil end
   local has_notes = {}
   for _, part in ipairs(parts) do has_notes[part.track] = true end
-  local title
   for i, track in ipairs(midi_file.tracks) do
     local name = track:get_name()
     if name == '' then name = nil end
@@ -399,7 +431,8 @@ end
 -- @tparam Song song
 -- @tparam MidiFile midi_file
 function add_midi_file_to_song(song, midi_file)
-  midi_file = as_one_piece(midi_file)
+  local piece_title
+  midi_file, piece_title = as_one_piece(midi_file)
   local entries, track_ends = gather_events(midi_file)
   local missing_ends = find_missing_ends(entries)
   local parts, part_by_key = {}, {}
@@ -491,7 +524,8 @@ function add_midi_file_to_song(song, midi_file)
     if a.track ~= b.track then return a.track < b.track end
     return a.order < b.order
   end)
-  song.title = song.title or read_names(midi_file, parts)
+  local title = read_names(midi_file, parts, piece_title)
+  song.title = song.title or title
   for _, part in ipairs(parts) do
     local percussion = part.midi_channel == PERCUSSION_CHANNEL
     local program = part.program or not percussion and 0 or nil

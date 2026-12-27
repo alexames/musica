@@ -479,9 +479,57 @@ describe('Songs and lua-midi 2', function()
     expect(times[62]).to.be_equal_to(1)
   end)
 
+  it('should not carry an instrument from one track of format 2 to the next',
+      function()
+    local first = midi.Track.from_notes{midi.Note(0, 480, 0, 60, 100)}
+    table.insert(first.events, 1, midi.event.ProgramChangeEvent(0, 0, 40))
+    local file = midi.MidiFile{format=2, ticks=480, tracks={first,
+      midi.Track.from_notes{midi.Note(0, 480, 0, 62, 100)}}}
+    file.tracks[2]:set_name('Second')
+    local before = file:__tobytes()
+    local song = musica.Song{midi_file=file}
+    expect(#song.channels).to.be_equal_to(2)
+    expect(song.channels[2].instrument).to.be_equal_to(
+      midi.instrument.acoustic_grand)
+    expect(song.title).to.be_nil()
+    expect(file:__tobytes()).to.be_equal_to(before)
+  end)
+
+  it('should keep names of parts whatever the title is', function()
+    local file = song_with({{pitch=60, duration=1}},
+      {title='Tune'}, {part_name='Violin I'}):__tomidifile()
+    local song = musica.Song{title='Mine', midi_file=file}
+    expect(song.title).to.be_equal_to('Mine')
+    expect(song.channels[1].part_name).to.be_equal_to('Violin I')
+  end)
+
+  it('should not take the name of a silent part for the title', function()
+    local song = musica.Song()
+    song:make_channel(midi.instrument.flute, {part_name='Flute'})
+    song:make_channel(midi.instrument.oboe, {part_name='Oboe'})
+      .figure_instances:insert(FigureInstance(0,
+        musica.Figure{duration=1, notes={{pitch=60, duration=1}}}))
+    song = read_back(song)
+    expect(song.title).to.be_nil()
+    expect(song.channels[1].part_name).to.be_equal_to('Oboe')
+  end)
+
+  it('should write names that are numbers', function()
+    local song = read_back(song_with({{pitch=60, duration=1}},
+      {title=1984}, {part_name=1}))
+    expect(song.title).to.be_equal_to('1984')
+    expect(song.channels[1].part_name).to.be_equal_to('1')
+  end)
+
+  it('should allow what is not heard, and what rounds to the start', function()
+    local file = song_with{{pitch=200, duration=1, volume=0},
+      {pitch=60, time=-0.0001, duration=1}}:__tomidifile()
+    expect(#file.tracks[1]:get_notes()).to.be_equal_to(1)
+  end)
+
   it('should cut volumes to what MIDI has', function()
-    local note = read_back(song_with{{pitch=60, duration=1, volume=1.3}}).channels[1]
-      .figure_instances[1].figure.notes[1]
+    local note = read_back(song_with{{pitch=60, duration=1, volume=1.3}})
+      .channels[1].figure_instances[1].figure.notes[1]
     expect(note.volume).to.be_equal_to(1)
   end)
 
