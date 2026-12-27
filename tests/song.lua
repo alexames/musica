@@ -554,6 +554,15 @@ describe('Songs and lua-midi 2', function()
     expect(map:position_to_tick(3)).to.be_equal_to(480 * 4)
   end)
 
+  it('should keep a meter that starts within the pickup', function()
+    local song = song_with({{pitch=60, duration=8}}, {pickup=1,
+      meter=musica.Timeline{{0, musica.common_time}, {0.5, musica.waltz_time}}})
+    local map = song:__tomidifile():get_measure_map()
+    expect(map:position_to_tick(3)).to.be_equal_to(480 * 4)
+    song.pickup = 0
+    expect(#song:__tomidifile().tracks).to.be_equal_to(2)
+  end)
+
   it('should know how long it lasts', function()
     local song = song_with({{pitch=60, duration=8}},
       {tempo=musica.Timeline{{0, musica.Tempo(60)}, {4, musica.Tempo(120)}}})

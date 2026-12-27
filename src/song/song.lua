@@ -37,7 +37,8 @@ local styles = tostringf_module.styles
 -- `tempo` is a Tempo, `meter` a Meter or TimeSignature, and `key` a Scale. Each
 -- may instead be a Timeline of them, when it changes during the song.
 --
--- `pickup` is the length in beats of a short first measure, if there is one.
+-- `pickup` is the length in beats of a short first measure, if there is one. It
+-- must be a length that a time signature can have, at most a whole measure.
 Song = class 'Song' {
   __init = function(self, args)
     self.channels = args and args.channels or llx.List{}
@@ -75,9 +76,10 @@ Song = class 'Song' {
     local finish = 0
     for _, channel in ipairs(self.channels) do
       for _, instance in ipairs(channel.figure_instances) do
-        finish = math.max(finish, instance.time + instance.figure.duration)
-        for _, note in ipairs(instance.figure.notes) do
-          finish = math.max(finish, instance.time + note:finish())
+        finish = math.max(finish,
+          instance.time + (instance.figure.duration or 0))
+        for _, note in instance:time_adjusted_notes() do
+          finish = math.max(finish, note:finish())
         end
       end
     end

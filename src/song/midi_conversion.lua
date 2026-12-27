@@ -190,11 +190,11 @@ end
 --- The meters of a Song, with a short measure for its pickup.
 local function meters_with_pickup(song)
   local meters = timeline_of(song.meter)
-  if not song.pickup then return meters end
+  if not song.pickup or song.pickup == 0 then return meters end
   local first = meters:at(0) or time_signature_module.common_time
   local result = timeline_module.Timeline{
     {0, first:time_signature():shortened(song.pickup)},
-    {song.pickup, first},
+    {song.pickup, meters:at(song.pickup) or first},
   }
   for time, meter in meters:changes() do
     if time >= song.pickup then result:set(time, meter) end
