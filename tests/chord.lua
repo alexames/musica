@@ -358,7 +358,10 @@ describe('Voicings', function()
     expect(musica.Chord('Cmaj7'):drop{2}:get_pitches()).to.be_equal_to(
       llx.List{musica.Pitch.g3, musica.Pitch.c4, musica.Pitch.e4,
                musica.Pitch.b4})
-    expect(function() musica.Chord('C'):drop{4} end).to.throw()
+    for _, position in ipairs{4, 5, 0, -1} do
+      expect(function() musica.Chord('C'):drop{position} end).to.throw()
+      expect(function() musica.Chord('C'):open{position} end).to.throw()
+    end
   end)
 
   it('should not change the quality that chords share', function()

@@ -23,6 +23,7 @@ local Mode = mode_module.Mode
 local Pitch = pitch_module.Pitch
 local interval_of = pitch_interval.interval_of
 local PitchInterval = pitch_interval.PitchInterval
+local common_quality_count = quality_module.common_quality_count
 local qualities = quality_module.qualities
 local quality_of_symbol = quality_module.quality_of_symbol
 local Scale = scale_module.Scale
@@ -72,8 +73,10 @@ end
 --- Finds the root and quality of notes that make up a chord.
 -- @param notes A table of {number=, pitch=}, the lowest first
 -- @param accepts Whether to accept notes, a root and a quality
+-- @param allow_rare Whether a note above the lowest may be the root of a rare
+-- quality
 -- @return The number of a note that is the root, and the quality, or nil
-local function find_root(notes, without_fifth, accepts)
+local function find_root(notes, without_fifth, accepts, allow_rare)
   local best_root, best_rank
   for i, root in ipairs(notes) do
     local classes, class_count = {}, 0
@@ -85,6 +88,7 @@ local function find_root(notes, without_fifth, accepts)
       end
     end
     for rank, quality in ipairs(qualities) do
+      if rank > common_quality_count and i > 1 and not allow_rare then break end
       if has_quality(classes, class_count, quality, without_fifth)
           and accepts(notes, root, quality) then
         -- The lowest note is the root if it can be.
@@ -124,10 +128,13 @@ function identify_chord(pitches)
 
   -- The spelling tells the root of a chord that divides the octave evenly.
   local root_number, quality
-  for _, without_fifth in ipairs{false, true} do
-    for _, accepts in ipairs{is_spelled_as, accept_any} do
-      if not root_number then
-        root_number, quality = find_root(notes, without_fifth, accepts)
+  for _, allow_rare in ipairs{false, true} do
+    for _, without_fifth in ipairs{false, true} do
+      for _, accepts in ipairs{is_spelled_as, accept_any} do
+        if not root_number then
+          root_number, quality =
+            find_root(notes, without_fifth, accepts, allow_rare)
+        end
       end
     end
   end
@@ -263,7 +270,8 @@ end
 
 --- Names a chord by its place in a scale.
 -- This is the reverse of chord_of_numeral. Inversions of triads and sevenths
--- are written with figures. The bass of any other chord is left out.
+-- are written with figures, unless the quality has a number of its own, as in
+-- Vsus4. The bass of any other chord is left out.
 -- @tparam Scale scale A scale of seven notes
 -- @tparam Chord chord
 -- @treturn string|nil The numeral, or nil when the quality has no symbol
@@ -319,22 +327,32 @@ end
 --- The chord on a degree of a scale, made of every other note of it.
 -- @tparam Scale scale
 -- @tparam number degree From 0
--- @tparam[opt=3] number size Notes: 3 for a triad, 4 for a seventh
--- @treturn Chord Its quality has a name when its notes have one
+-- @tparam[opt=3] number size Notes: 3 for a triad, 4 for a seventh. In a scale
+-- with an even number of notes, half of them are every other note.
+-- @treturn Chord Its quality has a name when its notes have one. A scale without
+-- seven notes cannot spell every chord in thirds, so the chord may be spelled
+-- another way than the scale.
 function diatonic_chord(scale, degree, size)
   size = size or 3
-  if size < 1 or size > compat.len(scale) then
+  local largest = compat.len(scale)
+  if largest % 2 == 0 then largest = compat.floordiv(largest, 2) end
+  if size < 1 or size > largest or size % 1 ~= 0 then
     error('diatonic_chord: a chord of this scale has from 1 to '
-      .. compat.len(scale) .. ' notes', 2)
+      .. largest .. ' notes', 2)
   end
   local pitches = List{}
   for i = 0, size - 1 do pitches[i + 1] = scale:to_pitch(degree + 2 * i) end
   local chord = Chord{pitches = pitches}
+  local similar
   for _, quality in ipairs(qualities) do
     if quality == chord.quality then
       return Chord{root = chord.root, quality = quality}
     end
+    if not similar and quality:sounds_like(chord.quality) then
+      similar = quality
+    end
   end
+  if similar then return Chord{root = chord.root, quality = similar} end
   return chord
 end
 
@@ -352,12 +370,15 @@ function diatonic_chords(scale, size)
   return result
 end
 
---- The dominant seventh whose root is a tritone away. It has the same third and
--- seventh, so it can take the place of a dominant chord.
--- @tparam Chord chord
+--- The chord whose root is a tritone away, spelled simply. That of a dominant
+-- seventh has the same third and seventh, so it can take its place.
+-- @tparam Chord chord Usually a dominant seventh
 -- @treturn Chord With the same quality
 function tritone_substitute(chord)
-  return chord:transpose(PitchInterval.diminished_fifth)
+  local flat = chord:transpose(PitchInterval.diminished_fifth)
+  local sharp = chord:transpose(PitchInterval.augmented_fourth)
+  return math.abs(sharp.root.accidentals) < math.abs(flat.root.accidentals)
+    and sharp or flat
 end
 
 return _M

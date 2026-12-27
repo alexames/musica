@@ -44,7 +44,7 @@ local IMPERFECT_LETTERS =
 function parse_interval(text)
   local sign, letters, number = text:match('^(%-?)([PMmAd]+)(%d+)$')
   number = tonumber(number)
-  if number and number >= 1 then
+  if number and number >= 1 and number < 1000 then
     -- An integer, where Lua has them.
     number = tointeger(number) - 1
     local names = PitchInterval.perfect_intervals:contains(number % 7)

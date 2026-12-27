@@ -418,7 +418,8 @@ describe('Names of intervals', function()
       expect(llx.tointeger(interval)).to.be_equal_to(semitones)
       expect(interval:name()).to.be_equal_to(name)
     end
-    for _, name in ipairs{'P3', 'M5', 'x2', 'P0', '', 'm'} do
+    for _, name in ipairs{'P3', 'M5', 'x2', 'P0', '', 'm',
+                          'P99999999999999999999'} do
       expect(function() PitchInterval(name) end).to.throw()
     end
   end)

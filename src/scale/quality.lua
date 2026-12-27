@@ -12,6 +12,7 @@ local util = require 'musica.util'
 local _ENV, _M = llx.environment.create_module_environment()
 
 local multi_index = util.multi_index
+local tointeger = llx.tointeger
 local Pitch = pitch.Pitch
 local PitchInterval = pitch_interval.PitchInterval
 
@@ -69,6 +70,20 @@ Quality = llx.class 'Quality' {
       end
     end
     self.pitch_intervals = pitch_intervals
+  end,
+
+  --- Whether another quality has the same intervals in semitones, however
+  -- either is spelled.
+  -- @tparam Quality self
+  -- @tparam Quality other
+  -- @treturn boolean
+  sounds_like = function(self, other)
+    local intervals, others = self.pitch_intervals, other.pitch_intervals
+    if #intervals ~= #others then return false end
+    for i, interval in ipairs(intervals) do
+      if tointeger(interval) ~= tointeger(others[i]) then return false end
+    end
+    return true
   end,
 
   --- What a chord symbol has after its root, such as "m7" and "" for major.
@@ -281,8 +296,15 @@ local QUALITIES = {
    {'(b5)'}},
 }
 
+-- The last of QUALITIES that is common. The notes of the rarer ones after it
+-- are often better called something plainer, without a fifth or on a bass.
+local LAST_COMMON = 'power'
+
 --- Every quality that has a name, the plainest first.
 qualities = llx.List{}
+
+--- How many of `qualities`, from the first, are common.
+common_quality_count = 0
 
 local quality_by_symbol = {}
 
@@ -296,6 +318,7 @@ for _, row in ipairs(QUALITIES) do
   Quality[name] = quality
   qualities:insert(quality)
   symbols:insert(symbol)
+  if name == LAST_COMMON then common_quality_count = #qualities end
   quality_by_symbol[symbol] = quality
   for _, alias in ipairs(aliases) do quality_by_symbol[alias] = quality end
 end

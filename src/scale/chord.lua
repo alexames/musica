@@ -288,8 +288,8 @@ Chord = class 'Chord' {
   _move = function(self, positions, interval)
     local voicing = List(self.voicing)
     for _, position in ipairs(positions) do
-      if not voicing[position] then
-        error('Chord: it has only ' .. #voicing .. ' notes', 3)
+      if position < 1 or position > #voicing or position % 1 ~= 0 then
+        error('Chord: positions go from 1 to ' .. #voicing, 3)
       end
       voicing[position] = voicing[position] + interval
     end
