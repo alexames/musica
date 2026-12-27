@@ -65,14 +65,14 @@ Figure = class 'Figure' {
     end
     self.duration = exact_beats(args.duration or finish)
     -- One that nobody asked for need not agree with that of other figures.
-    self._is_measured = args.duration == nil
+    self._measured = args.duration == nil and self.duration or nil
     self.notes = new_notes
   end,
 
   apply = function(self, transformation)
     local result =
       Figure{duration=self.duration, notes=map(transformation, self.notes)}
-    result._is_measured = self._is_measured
+    result._measured = self._measured
     return result
   end,
 
@@ -112,6 +112,11 @@ Figure = class 'Figure' {
   end,
 }
 
+--- Whether a figure has the duration that its notes gave it.
+local function is_measured(figure)
+  return figure._measured ~= nil and figure._measured == figure.duration
+end
+
 --- Plays figures together.
 -- Those that were given a duration must have the same one, which the result
 -- has too. When none was given one, the result lasts as long as the longest.
@@ -121,7 +126,7 @@ function merge(figures)
   local duration, longest = nil, nil
   local result = llx.List{}
   for _, figure in ipairs(figures) do
-    if figure._is_measured then
+    if is_measured(figure) then
       longest = math.max(longest or 0, figure.duration)
     elseif duration == nil then
       duration = figure.duration
@@ -135,20 +140,24 @@ function merge(figures)
     end
   end
   local merged = Figure{duration=duration or longest, notes=result}
-  merged._is_measured = duration == nil
+  merged._measured = duration == nil and merged.duration or nil
   return merged
 end
 
 function concatenate(figures)
   local offset = 0
+  local all_measured = true
   local result = llx.List{}
   for i, figure in ipairs(figures) do
     for j, note in ipairs(figure.notes) do
       result:insert(Note(note):with{time=note.time + offset})
     end
     offset = exact_beats(offset + figure.duration)
+    all_measured = all_measured and is_measured(figure)
   end
-  return Figure{duration=offset, notes=result}
+  local joined = Figure{duration=offset, notes=result}
+  joined._measured = all_measured and joined.duration or nil
+  return joined
 end
 
 function repeat_figure(figure, repeat_count)

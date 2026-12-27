@@ -342,7 +342,12 @@ describe('Figures without a duration', function()
     local long = Figure{melody={{pitch=62, duration=2}}}
     expect((short + long).duration).to.be_equal_to(2)
     expect((short:transpose(1) + long + short).duration).to.be_equal_to(2)
+    expect((short * 3 + long).duration).to.be_equal_to(3)
+    expect((short * 2 + long * 2).duration).to.be_equal_to(4)
     local whole = Figure{duration=4, notes={}}
+    short.duration = 3
+    expect(function() return short + whole end).to.throw()
+    short.duration = 1
     expect((short + whole).duration).to.be_equal_to(4)
     expect((whole + short).duration).to.be_equal_to(4)
     expect(function() return whole + Figure{duration=3} end).to.throw()

@@ -84,17 +84,18 @@ Note = class 'Note' {
       error('Note: the dynamic must be a Dynamic, not '
         .. tostring(arg.dynamic), 2)
     end
-    self.dynamic = isinstance(arg.volume, Dynamic) and arg.volume
-      or arg.dynamic or nil
+    self.dynamic = arg.dynamic ~= false
+      and (isinstance(arg.volume, Dynamic) and arg.volume or arg.dynamic)
+      or nil
     self.volume = coerce_volume(
       arg.volume == nil and self.dynamic or arg.volume)
     self.articulation = coerce_articulation(arg.articulation)
   end,
 
   --- Returns a new Note with some fields changed and the others kept.
-  -- @tparam Note self
   -- A new volume takes the dynamic away, and a new dynamic sets the volume,
   -- unless both are given.
+  -- @tparam Note self
   -- @tparam table changes The new value of each field to change; false takes
   -- away the dynamic or the articulation
   -- @treturn Note

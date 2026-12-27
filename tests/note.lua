@@ -152,6 +152,7 @@ describe('Notes for sheet music', function()
     expect(note.volume).to.be_equal_to(p.volume)
     expect(note:with{dynamic=ff}.volume).to.be_equal_to(ff.volume)
     expect(note:with{dynamic=false}.dynamic).to.be_nil()
+    expect(note:with{volume=ff, dynamic=false}.dynamic).to.be_nil()
     expect(note:with{dynamic=false}.volume).to.be_equal_to(p.volume)
   end)
 
