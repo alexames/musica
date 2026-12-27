@@ -189,6 +189,25 @@ function map_pitches(figure, transform)
   end)
 end
 
+--- A MIDI number as a Pitch, spelled as in a figure that has it, or else with a
+-- flat when the figure has flats.
+local function spelled_as(figure, number)
+  number = tointeger(number)
+  local pitch = Pitch{midi_index = number}
+  local flats = 0
+  for _, note in ipairs(figure.notes) do
+    if isinstance(note.pitch, Pitch) then
+      if tointeger(note.pitch) == number then return note.pitch end
+      flats = flats - note.pitch.accidentals
+    end
+  end
+  if flats > 0 and pitch.accidentals > 0 then
+    return Pitch{midi_index = number + 1}
+      + PitchInterval{number = 0, semitone_interval = -1}
+  end
+  return pitch
+end
+
 --- Turns a melody upside down: what rose falls by the same interval.
 -- @tparam Figure figure
 -- @tparam[opt] Pitch|number axis The pitch that stays (default: that of the
@@ -198,10 +217,9 @@ function invert(figure, axis)
   check_figure(figure, 'invert')
   if #figure.notes == 0 then return figure:_remade(figure.duration, {}) end
   axis = axis or first_note(figure).pitch
+  local center = isinstance(axis, Pitch) and axis or spelled_as(figure, axis)
   return map_pitches(figure, function(pitch)
     if isinstance(pitch, Pitch) then
-      local center = isinstance(axis, Pitch) and axis
-        or Pitch{midi_index = tointeger(axis)}
       return center - (pitch - center)
     end
     return 2 * tointeger(axis) - tointeger(pitch)
@@ -223,7 +241,10 @@ function invert_in_scale(figure, scale, axis)
   local center, shift = locate(scale, axis or first_note(figure).pitch)
   return map_pitches(figure, function(pitch)
     local index, offset = locate(scale, pitch)
-    return pitch_at(scale, 2 * center - index, 2 * shift - offset, pitch)
+    -- Only the degree of the axis turns around a raised axis. The others would
+    -- leave the scale.
+    if index == center then offset = offset - 2 * shift end
+    return pitch_at(scale, 2 * center - index, -offset, pitch)
   end)
 end
 

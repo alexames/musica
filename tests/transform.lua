@@ -193,9 +193,14 @@ describe('Transformations', function()
 
   it('should keep the axis of an inversion', function()
     local figure = Figure{melody={{pitch=Pitch.fsharp4, duration=1},
-      {pitch=Pitch.g4, duration=1}}}
-    expect(write(figure:invert_in_scale(c_major)):sub(1, 3))
-      .to.be_equal_to('F#4')
+      {pitch=Pitch.g4, duration=1}, {pitch=Pitch.a4, duration=1}}}
+    expect(write(figure:invert_in_scale(c_major)))
+      .to.be_equal_to('F#4@0/1 E4@1/1 D4@2/1')
+    local flat = Figure{melody={{pitch=Pitch.dflat4, duration=1},
+      {pitch=Pitch.f4, duration=1}, {pitch=Pitch.aflat4, duration=1}}}
+    expect(write(flat:invert(61))).to.be_equal_to(write(flat:invert()))
+    expect(write(flat:invert(63)))
+      .to.be_equal_to(write(flat:invert(Pitch.eflat4)))
     expect(write(melody():invert(60)))
       .to.be_equal_to(write(melody():invert(Pitch.c4)))
   end)
