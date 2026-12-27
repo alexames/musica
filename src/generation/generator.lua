@@ -201,7 +201,7 @@ end
 
 --- Keeps pitches in the default range, unless the rules set one of their own:
 -- unless, that is, no melody can reach both of its ends. When the rules limit
--- one end only, the default still limits the other.
+-- one end only, the default still limits the other, if that leaves an octave.
 -- @treturn number The lowest pitch that a note may have
 -- @treturn number The highest
 local function prefer_default_range(ctx)
@@ -221,9 +221,12 @@ local function prefer_default_range(ctx)
   if #pitches == 0 then return 0, 127 end
   local is_low_open = reaches('le', DEFAULT_LOWEST)
   local is_high_open = reaches('ge', DEFAULT_HIGHEST)
-  -- Without rules for the range, notes reach the octave at either end of MIDI.
-  local keeps_low = is_low_open and (is_high_open or reaches('le', 11))
-  local keeps_high = is_high_open and (is_low_open or reaches('ge', 116))
+  -- Whether the rules limit an end shows in how near to it notes can be. A
+  -- scale or chord may leave out the very last ones.
+  local keeps_low = is_low_open and (is_high_open
+    or reaches('le', 5) and reaches('ge', DEFAULT_LOWEST + 12))
+  local keeps_high = is_high_open and (is_low_open
+    or reaches('ge', 122) and reaches('le', DEFAULT_HIGHEST - 12))
   return keeps_low and keep('ge', DEFAULT_LOWEST) and DEFAULT_LOWEST or 0,
     keeps_high and keep('le', DEFAULT_HIGHEST) and DEFAULT_HIGHEST or 127
 end

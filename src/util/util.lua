@@ -64,8 +64,11 @@ end
 --- Returns a function that gives a whole number from low to high.
 -- Unlike math.random, it gives the same numbers on every Lua.
 -- @tparam number seed
--- @treturn function
+-- @treturn function Takes two whole numbers, the lower first
 function random_source(seed)
+  if seed ~= seed or seed == math.huge or seed == -math.huge then
+    error('A seed must be a finite number', 2)
+  end
   local state = math.floor(seed) % 2147483646 + 1
   local function advance()
     -- Exact in a double, which is all that Lua 5.1 has.
