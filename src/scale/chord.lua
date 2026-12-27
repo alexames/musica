@@ -115,7 +115,9 @@ Chord = class 'Chord' {
       self.root = args.root
       self.quality = args.quality or Quality.major
     end
-    self.voicing = args.voicing or self.quality.pitch_intervals
+    -- A copy, so that changing the voicing does not change the quality, which
+    -- other chords share.
+    self.voicing = List(args.voicing or self.quality.pitch_intervals)
     self.bass = self.root + self.voicing[1]
   end,
 
@@ -257,6 +259,42 @@ Chord = class 'Chord' {
       result = result .. '/' .. self.bass:class_name()
     end
     return result
+  end,
+
+  --- Spreads the chord out: moves some of its notes up by an octave.
+  -- @function Chord:open
+  -- @tparam Chord self
+  -- @tparam[opt={2}] table positions Which notes, from 1 for the lowest. The
+  -- default makes C E G into C G E.
+  -- @treturn Chord
+  open = function(self, positions)
+    return self:_move(positions or {2}, PitchInterval.octave)
+  end,
+
+  --- Moves notes down by an octave, counted from the top: drop{2} is the
+  -- "drop 2" voicing of jazz.
+  -- @function Chord:drop
+  -- @tparam Chord self
+  -- @tparam table positions Which notes, from 1 for the highest
+  -- @treturn Chord
+  drop = function(self, positions)
+    local from_bottom = {}
+    for i, position in ipairs(positions) do
+      from_bottom[i] = #self.voicing + 1 - position
+    end
+    return self:_move(from_bottom, PitchInterval.octave * -1)
+  end,
+
+  _move = function(self, positions, interval)
+    local voicing = List(self.voicing)
+    for _, position in ipairs(positions) do
+      if not voicing[position] then
+        error('Chord: it has only ' .. #voicing .. ' notes', 3)
+      end
+      voicing[position] = voicing[position] + interval
+    end
+    table.sort(voicing)
+    return Chord{root=self.root, quality=self.quality, voicing=voicing}
   end,
 
   --- Checks if the chord contains a specific pitch.
