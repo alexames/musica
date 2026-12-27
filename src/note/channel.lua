@@ -51,6 +51,14 @@ FigureInstance = class 'FigureInstance' {
 --- A part: an instrument and the figures it plays.
 -- `args.percussion` makes it a drum part. `args.midi_channel`, from 0 to 15,
 -- fixes its MIDI channel; otherwise MIDI export chooses one.
+--
+-- `args.clef` is a LilyPond clef, or "grand" for the two staves of a piano,
+-- which share the notes out at middle C or at the pitch `args.split`. Without
+-- one, sheet music has the treble or bass clef, whichever suits the notes.
+--
+-- `args.transposition` is for transposing instruments: the interval, or number
+-- of semitones, from a written note to its sound, such as -2 for a clarinet in
+-- B flat. Figures hold the sound; sheet music has what the player reads.
 Channel = class 'Channel' {
   __init = function(self, instrument, args)
     self.instrument = instrument
@@ -60,7 +68,7 @@ Channel = class 'Channel' {
     self.part_name = args.part_name or nil
     self.short_name = args.short_name or nil
     self.clef = args.clef or nil  -- e.g., 'treble', 'bass', 'alto', 'tenor'
-    -- For transposing instruments
+    self.split = args.split or nil
     self.transposition = args.transposition or nil
     self.percussion = args.percussion or false
     self.midi_channel = args.midi_channel or nil
@@ -72,6 +80,7 @@ Channel = class 'Channel' {
            and self.part_name == other.part_name
            and self.short_name == other.short_name
            and self.clef == other.clef
+           and self.split == other.split
            and self.transposition == other.transposition
            and self.percussion == other.percussion
            and self.midi_channel == other.midi_channel

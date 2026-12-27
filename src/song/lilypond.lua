@@ -5,11 +5,13 @@
 -- @module musica.lilypond
 
 local accidental = require 'musica.accidental'
+local articulation = require 'musica.articulation'
+local channel_module = require 'musica.channel'
 local llx = require 'llx'
 local compat = require 'llx.compat'
 local key_signature = require 'musica.key_signature'
-local meter_module = require 'musica.meter'
 local pitch_class = require 'musica.pitch_class'
+local pitch_interval = require 'musica.pitch_interval'
 local pitch_module = require 'musica.pitch'
 local scale_module = require 'musica.scale'
 local time_signature = require 'musica.time_signature'
@@ -18,16 +20,58 @@ local timeline_module = require 'musica.timeline'
 local _ENV, _M = llx.environment.create_module_environment()
 
 local Accidental = accidental.Accidental
-local Meter = meter_module.Meter
+local Articulation = articulation.Articulation
+local Channel = channel_module.Channel
+local interval_of = pitch_interval.interval_of
 local Pitch = pitch_module.Pitch
 local PitchClass = pitch_class.PitchClass
-local Pulse = meter_module.Pulse
+local PitchInterval = pitch_interval.PitchInterval
 local Scale = scale_module.Scale
 local TimeSignature = time_signature.TimeSignature
 local common_time = time_signature.common_time
 local timeline_of = timeline_module.timeline_of
 local isinstance = llx.isinstance
 local tointeger = llx.tointeger
+
+-- The marks that are written after a note.
+local ARTICULATION_MARKS = {
+  [Articulation.staccato] = '-.',
+  [Articulation.staccatissimo] = '-!',
+  [Articulation.tenuto] = '--',
+  [Articulation.accent] = '->',
+  [Articulation.marcato] = '-^',
+  [Articulation.portato] = '-_',
+}
+
+-- Notes with a mean pitch below this get the bass clef: the A below middle C.
+local BASS_CLEF_BELOW = 57
+local MIDDLE_C = 60
+
+-- The dynamics that LilyPond has commands for.
+local DYNAMIC_COMMANDS = {}
+for name in ('ppppp pppp ppp pp p mp mf f ff fff ffff fffff fp sf sff sfp sfz '
+             .. 'fz sp spp rfz n'):gmatch('%a+') do
+  DYNAMIC_COMMANDS[name] = true
+end
+
+-- LilyPond's names of General MIDI drums, by note number. For those of General
+-- MIDI 2 that it has no name for, the names of similar ones.
+local DRUM_NAMES = {
+  [27] = 'cl', [28] = 'cl', [29] = 'guis', [30] = 'guil', [31] = 'cl',
+  [32] = 'wbh', [33] = 'wbh', [34] = 'rb',
+  [35] = 'bda', [36] = 'bd', [37] = 'ss', [38] = 'sna', [39] = 'hc',
+  [40] = 'sne', [41] = 'tomfl', [42] = 'hhc', [43] = 'tomfh', [44] = 'hhp',
+  [45] = 'toml', [46] = 'hho', [47] = 'tomml', [48] = 'tommh',
+  [49] = 'cymca', [50] = 'tomh', [51] = 'cymra', [52] = 'cymch',
+  [53] = 'rb', [54] = 'tamb', [55] = 'cyms', [56] = 'cb', [57] = 'cymcb',
+  [58] = 'vibs', [59] = 'cymrb', [60] = 'boh', [61] = 'bol', [62] = 'cghm',
+  [63] = 'cgho', [64] = 'cgl', [65] = 'timh', [66] = 'timl', [67] = 'agh',
+  [68] = 'agl', [69] = 'cab', [70] = 'mar', [71] = 'whs', [72] = 'whl',
+  [73] = 'guis', [74] = 'guil', [75] = 'cl', [76] = 'wbh', [77] = 'wbl',
+  [78] = 'cuim', [79] = 'cuio', [80] = 'trim', [81] = 'trio',
+  [82] = 'mar', [83] = 'tamb', [84] = 'trio', [85] = 'cl', [86] = 'toml',
+  [87] = 'tomfl',
+}
 
 -- LilyPond pitch names for each pitch class
 local lilypond_pitch_names = {
@@ -350,9 +394,16 @@ clef_to_lilypond = function(clef)
     soprano = 'soprano',
     ['treble_8'] = 'treble_8',
     ['bass_8'] = 'bass_8',
+    ['treble^8'] = 'treble^8',
+    ['bass^8'] = 'bass^8',
+    mezzosoprano = 'mezzosoprano',
+    baritone = 'baritone',
+    percussion = 'percussion',
   }
   if clef and valid_clefs[clef] then
-    return compat.format('\\clef %s', valid_clefs[clef])
+    -- A name with an octave needs quotes.
+    local name = valid_clefs[clef]
+    return '\\clef ' .. (name:find('^%a+$') and name or quote(name))
   end
   return '\\clef treble'
 end
@@ -486,11 +537,12 @@ local function quantize(channel)
 end
 
 --- Gather a channel's notes into chords: notes that start and end together.
+-- @param events What `quantize` returns, or part of it
 -- @return A table of {start=ticks, finish=ticks, notes={...}} in time order
-local function gather_chords(channel)
+local function gather_chords(events)
   local chords = {}
   local by_extent = {}
-  for _, event in ipairs(quantize(channel)) do
+  for _, event in ipairs(events) do
     local extent = compat.format('%d %d', event.start, event.finish)
     local chord = by_extent[extent]
     if not chord then
@@ -514,15 +566,64 @@ local function gather_chords(channel)
   return chords
 end
 
+--- The keys of a song as a part reads them.
+-- @return A Timeline, and a table that has, for each key in it that is spelled
+-- another way than the transposition says, the interval between the two
+local function keys_of(channel, song)
+  local keys = timeline_of(song.key)
+  if not channel.transposition then return keys, {} end
+  local interval = interval_of(channel.transposition) * -1
+  local result, is_respelled = timeline_module.Timeline{}, {}
+  for time, key in keys:changes() do
+    key = key:transpose(interval)
+    -- Not in a key with more sharps or flats than there are notes.
+    local sharps = key_signature.key_signature_of(key)
+    if math.abs(sharps) > 7 then
+      local respelling = PitchInterval{
+        number = sharps > 0 and 1 or -1, semitone_interval = 0}
+      key = key:transpose(respelling)
+      is_respelled[key] = respelling
+    end
+    result:set(time, key)
+  end
+  return result, is_respelled
+end
+
+--- Write a drum by its name, or as a cowbell when its number has none.
+local function drum_to_lilypond(note)
+  return DRUM_NAMES[tointeger(note.pitch)] or 'cb'
+end
+
 --- Write the pitches of a chord, each once: "c'" or "<c' e'>".
--- @param keys Timeline of the song's keys, which spell pitches given as numbers
-local function chord_pitches(chord, keys)
-  local pitches = {}
+-- @param keys Timeline of the part's keys, which spell pitches given as numbers
+-- @param is_respelled The other result of `keys_of`
+local function chord_pitches(chord, keys, is_respelled, channel)
+  local transposition =
+    channel.transposition and interval_of(channel.transposition)
+  local function write(note)
+    if channel.percussion then return drum_to_lilypond(note) end
+    local pitch, key = note.pitch, keys:at(note.time)
+    if transposition then
+      if isinstance(pitch, Pitch) then
+        pitch = pitch - transposition
+        if key and is_respelled[key] and key:contains(pitch) then
+          pitch = key:to_pitch(key:to_scale_index(pitch))
+        end
+      else
+        pitch = tointeger(pitch) - tointeger(transposition)
+      end
+    end
+    return pitch_to_lilypond(pitch, key)
+  end
+  local pitches, is_written = {}, {}
   local previous
   for _, note in ipairs(chord.notes) do
     local index = tointeger(note.pitch)
-    if index ~= previous then
-      table.insert(pitches, pitch_to_lilypond(note.pitch, keys:at(note.time)))
+    -- Two drums may have one name.
+    local text = write(note)
+    if index ~= previous and not is_written[text] then
+      table.insert(pitches, text)
+      is_written[text] = true
     end
     previous = index
   end
@@ -530,10 +631,111 @@ local function chord_pitches(chord, keys)
   return '<' .. table.concat(pitches, ' ') .. '>'
 end
 
+--- Write the articulation of a chord, which follows its duration.
+-- @return A string, and the Dynamic of the chord or nil
+local function chord_marks(chord)
+  local marks = ''
+  local dynamic
+  for _, note in ipairs(chord.notes) do
+    local mark = note.articulation and ARTICULATION_MARKS[note.articulation]
+    if mark and not marks:find(mark, 1, true) then marks = marks .. mark end
+    dynamic = note.dynamic or dynamic  -- That of the highest note counts.
+  end
+  return marks, dynamic
+end
+
+--- Write a dynamic mark.
+local function dynamic_to_lilypond(dynamic)
+  local name = dynamic.short_name
+  if DYNAMIC_COMMANDS[name] then return '\\' .. name end
+  return '-#(make-dynamic-script ' .. quote(name) .. ')'
+end
+
+--- Add dynamics to the marks of the notes of a staff, where they change.
+-- A mark counts for every voice until two that sound together differ. From then
+-- on each voice needs its own, until those that sound have the same again.
+local function mark_dynamics(voices)
+  local segments = {}
+  for number, voice in ipairs(voices) do
+    local finish
+    for _, segment in ipairs(voice) do
+      if segment.text then
+        segment.voice, segment.is_after_rest = number, finish ~= segment.start
+        finish = segment.finish
+        table.insert(segments, segment)
+      end
+    end
+  end
+  table.sort(segments, function(a, b)
+    if a.start ~= b.start then return a.start < b.start end
+    return a.voice < b.voice
+  end)
+
+  -- `shared` counts for all voices unless they differ. Else `own` has what each
+  -- has a mark of its own for.
+  local shared, last_written, last_voice
+  local is_shared = true
+  local own, sounding = {}, {}
+  local function write(segment)
+    segment.marks = segment.marks .. dynamic_to_lilypond(segment.dynamic)
+    last_written, last_voice = segment.dynamic, segment.voice
+  end
+
+  local first = 1
+  while segments[first] do
+    local start = segments[first].start
+    local group = {}
+    while segments[first] and segments[first].start == start do
+      sounding[segments[first].voice] = segments[first]
+      if segments[first].dynamic then table.insert(group, segments[first]) end
+      first = first + 1
+    end
+    if is_shared and #group > 0 then
+      local dynamic, differs = group[1].dynamic, false
+      for number = 1, #voices do
+        local other = sounding[number]
+        if other and other.finish > start and other.dynamic
+            and other.dynamic ~= dynamic then
+          differs = true
+        end
+      end
+      if differs then
+        is_shared = false
+        own = {}
+        if last_voice then own[last_voice] = shared end
+        for _, segment in ipairs(group) do
+          write(segment)
+          own[segment.voice] = segment.dynamic
+        end
+      elseif dynamic ~= shared then
+        write(group[1])
+        shared = dynamic
+      end
+    else
+      for _, segment in ipairs(group) do
+        local dynamic = segment.dynamic
+        if own[segment.voice] ~= dynamic
+            or segment.is_after_rest and last_written ~= dynamic then
+          write(segment)
+          own[segment.voice] = dynamic
+        end
+      end
+      if #group > 0 then
+        is_shared, shared = true, last_written
+        for number, segment in pairs(sounding) do
+          if segment.finish > start and own[number] ~= last_written then
+            is_shared = false
+          end
+        end
+      end
+    end
+  end
+end
+
 --- Share chords out so that none in a voice overlap.
 -- @return A table of voices. Each is a table of {start, finish, text}
 -- segments that fills the time from 0 to `length`; `text` is nil for silence.
-local function make_voices(chords, length, keys)
+local function make_voices(chords, length, keys, is_respelled, channel)
   local voices = {}
   for _, chord in ipairs(chords) do
     local voice
@@ -550,10 +752,14 @@ local function make_voices(chords, length, keys)
     if voice.finish < chord.start then
       table.insert(voice, {start = voice.finish, finish = chord.start})
     end
-    table.insert(voice, {start = chord.start, finish = chord.finish,
-                         text = chord_pitches(chord, keys)})
+    local marks, dynamic = chord_marks(chord)
+    table.insert(voice, {
+      start = chord.start, finish = chord.finish,
+      text = chord_pitches(chord, keys, is_respelled, channel),
+      marks = marks, dynamic = dynamic})
     voice.finish = chord.finish
   end
+  mark_dynamics(voices)
   for _, voice in ipairs(voices) do
     if voice.finish < length then
       table.insert(voice, {start = voice.finish, finish = length})
@@ -575,8 +781,10 @@ local function write_span(output, segments, start, finish, silence,
       for i, duration in ipairs(durations) do
         local continues = segment.text
           and (i < #durations or to < segment.finish)
+        -- Marks go on the first of tied notes.
+        local starts = from == segment.start and i == 1
         table.insert(output, (segment.text or silence) .. duration
-          .. (continues and '~' or ''))
+          .. (starts and segment.marks or '') .. (continues and '~' or ''))
       end
     end
   end
@@ -635,12 +843,14 @@ end
 
 --- Write one measure of a voice.
 -- @param segments The segments of the voice that the measure touches
-local function write_measure(segments, start, length, silence)
+local function write_measure(segments, measure, silence)
+  local start, length = measure.start, measure.length
   local finish = start + length
   local times = {}
   for _, segment in ipairs(segments) do
     if segment.start <= start and segment.finish >= finish
-        and not segment.text and silence == 'r' then
+        and not segment.text and silence == 'r'
+        and not measure.is_pickup then
       -- A rest for the whole measure, centred in it.
       local rest = scaled_duration(length / 4):gsub('^4', 'R1')
       return (rest:gsub('%*1/1$', ''))
@@ -698,27 +908,16 @@ local function write_voice(voice, measures, silence)
       table.insert(segments, voice[i])
       i = i + 1
     end
-    table.insert(written,
-      write_measure(segments, measure.start, measure.length, silence))
+    table.insert(written, write_measure(segments, measure, silence))
   end
   return table.concat(written, ' |\n  ')
-end
-
---- The time signature of a measure cut to a length in beats.
--- It counts the same note value as the whole measure when it can.
-local function shortened(signature, beats)
-  local count = beats * signature.denominator / 4
-  if count % 1 == 0 then
-    return TimeSignature{numerator = math.floor(count),
-                         denominator = signature.denominator}
-  end
-  return Meter(llx.List{Pulse(beats)}):time_signature()
 end
 
 --- Divide a Song into measures.
 -- A measure that a new meter cuts short gets a signature of its own.
 -- @param finish The tick that the measures must reach
--- @return A table of {start=ticks, length=ticks, signature=TimeSignature}
+-- @return A table of {start=ticks, length=ticks, signature=TimeSignature,
+-- is_pickup=boolean or nil}
 local function make_measures(song, finish)
   local meters = {}
   for time, meter in timeline_of(song.meter):changes() do
@@ -731,6 +930,15 @@ local function make_measures(song, finish)
   local measures = {}
   local signature = common_time
   local start = 0
+  if song.pickup and song.pickup ~= 0 then
+    -- Raises for a length that cannot be written.
+    signature = timeline_of(song.meter):at(0)
+    signature = signature and signature:time_signature() or common_time
+    signature:shortened(song.pickup)
+    start = math.floor(song.pickup * TICKS_PER_BEAT + 0.5)
+    measures[1] = {start = 0, length = start, signature = signature,
+                   is_pickup = true}
+  end
   local next_meter = 1
   while start < finish do
     while meters[next_meter] and meters[next_meter].start <= start do
@@ -742,8 +950,8 @@ local function make_measures(song, finish)
     local change = meters[next_meter]
     if change and change.start < start + measure.length then
       measure.length = change.start - start
-      measure.signature = shortened(signature,
-                                    measure.length / TICKS_PER_BEAT)
+      measure.signature =
+        signature:shortened(measure.length / TICKS_PER_BEAT)
     end
     table.insert(measures, measure)
     start = start + measure.length
@@ -762,16 +970,24 @@ local function first_value(changes)
 end
 
 --- Work out what the parts of a Song have in common.
--- @return A table of {chords, finish, measures, music}: the chords and the
--- written music by channel, the tick at which the last note ends, and the
--- measures
+-- @return A table of {events, chords, finish, measures, music}: the notes, the
+-- chords and the written music by channel, the tick at which the last note or
+-- chord symbol ends, and the measures
 local function make_layout(song)
-  local layout = {chords = {}, finish = 0, music = {}}
+  local layout = {events = {}, chords = {}, finish = 0, music = {}}
   for _, channel in ipairs(song.channels) do
-    local chords = gather_chords(channel)
-    layout.chords[channel] = chords
+    local events = quantize(channel)
+    local chords = gather_chords(events)
+    layout.events[channel], layout.chords[channel] = events, chords
     for _, chord in ipairs(chords) do
       layout.finish = math.max(layout.finish, chord.finish)
+    end
+  end
+  if song.harmony then
+    for time, _, duration in song.harmony:changes() do
+      -- One that has no end is in the measure that it starts in.
+      layout.finish = math.max(layout.finish,
+        duration and to_ticks(time + duration) or to_ticks(time) + 1)
     end
   end
   layout.measures = make_measures(song, layout.finish)
@@ -796,8 +1012,9 @@ channel_to_lilypond = function(channel, song, layout)
   end
 
   local length = last.start + last.length
-  local voices =
-    make_voices(layout.chords[channel], length, timeline_of(song.key))
+  local keys, is_respelled = keys_of(channel, song)
+  local voices = make_voices(layout.chords[channel], length, keys, is_respelled,
+                             channel)
   if #voices == 0 then
     voices[1] = {{start = 0, finish = length}}
   end
@@ -816,7 +1033,7 @@ end
 --- Write the tempos, meters and keys that a Song changes to after it starts.
 -- @return Silent music with the changes at their times, or nil when there are
 -- none
-local function changes_to_lilypond(song, layout)
+local function changes_to_lilypond(song, layout, channel)
   local finish = layout.finish
   local changes = {}
   local function add(ticks, text)
@@ -824,8 +1041,10 @@ local function changes_to_lilypond(song, layout)
       table.insert(changes, {ticks = ticks, order = #changes, text = text})
     end
   end
-  for time, key in timeline_of(song.key):changes() do
-    add(to_ticks(time), key_to_lilypond(key))
+  if not channel.percussion then
+    for time, key in keys_of(channel, song):changes() do
+      add(to_ticks(time), key_to_lilypond(key))
+    end
   end
   local signature
   for _, measure in ipairs(layout.measures) do
@@ -871,9 +1090,9 @@ end
 
 --- The name of a part, before any two are told apart.
 local function part_name_of(channel, part_id)
-  return channel.part_name or
+  return tostring(channel.part_name or
          (channel.instrument and channel.instrument.name) or
-         ('Part ' .. part_id)
+         ('Part ' .. part_id))
 end
 
 --- The first characters of a UTF-8 string, without cutting one in half.
@@ -885,6 +1104,137 @@ local function first_characters(text, count)
     finish = last
   end
   return text:sub(1, finish)
+end
+
+--- The clef that suits the notes of a channel as they are written.
+local function clef_of(channel, layout)
+  if channel.clef then return channel.clef end
+  local sum, count = 0, 0
+  for _, chord in ipairs(layout.chords[channel] or {}) do
+    for _, note in ipairs(chord.notes) do
+      sum, count = sum + tointeger(note.pitch), count + 1
+    end
+  end
+  local shift = channel.transposition
+    and tointeger(interval_of(channel.transposition)) or 0
+  if count > 0 and sum / count - shift < BASS_CLEF_BELOW then return 'bass' end
+  return 'treble'
+end
+
+--- Write the chord symbols of a Song as text over its music.
+-- @param[opt] channel The part that they are for, which may be transposed
+local function harmony_to_lilypond(song, layout, channel)
+  local transposition = channel and channel.transposition
+    and interval_of(channel.transposition) * -1
+  local keys, is_respelled
+  if transposition then keys, is_respelled = keys_of(channel, song) end
+  local last = layout.measures[#layout.measures]
+  local finish = last and last.start + last.length or 0
+  local output, position = {}, 0
+  local function write(start, stop, text)
+    if start > position then
+      table.insert(output, '\\skip ' .. scaled_duration(start - position))
+    end
+    table.insert(output, quote(text) .. scaled_duration(stop - start))
+    position = stop
+  end
+  local previous
+  for time, chord, duration in song.harmony:changes() do
+    local start = to_ticks(time)
+    local stop = duration and to_ticks(time + duration) or finish
+    if previous and start > previous.start then
+      write(previous.start, math.min(previous.stop, start), previous.text)
+    end
+    previous = nil
+    if start < finish then
+      if transposition then
+        chord = chord:transpose(transposition)
+        local key = keys:at(time)
+        local respelling = key and is_respelled[key]
+        if respelling then chord = chord:transpose(respelling) end
+      end
+      previous = {start = start, stop = math.min(stop, finish),
+                  text = chord:symbol() or chord.root:class_name() .. '?'}
+    end
+  end
+  if previous and previous.stop > previous.start then
+    write(previous.start, previous.stop, previous.text)
+  end
+  return table.concat(output, ' ')
+end
+
+--- Write the chord symbols of a Song as a line of text above the staves.
+-- @return A string, or nil when there are none
+local function harmony_line(song, layout, channel)
+  if not song.harmony then return nil end
+  local symbols = harmony_to_lilypond(song, layout, channel)
+  if symbols == '' then return nil end
+  return '\\new Lyrics \\with { \\override VerticalAxisGroup'
+    .. '.staff-affinity = #DOWN } \\lyricmode { ' .. symbols .. ' }'
+end
+
+--- The staves of a channel: itself, or for the grand staff its high and low
+-- notes as channels of their own.
+local function staves_of(channel, layout)
+  if channel.clef ~= 'grand' or channel.percussion then return {channel} end
+  local split = tointeger(channel.split or MIDDLE_C)
+  local staves = {}
+  for i, clef in ipairs{'treble', 'bass'} do
+    local staff = Channel(channel.instrument, {
+      clef = clef, transposition = channel.transposition})
+    -- Both have the rhythm that the channel was found to have.
+    local events = {}
+    for _, event in ipairs(layout.events[channel]) do
+      if (tointeger(event.note.pitch) >= split) == (i == 1) then
+        table.insert(events, event)
+      end
+    end
+    layout.chords[staff] = gather_chords(events)
+    staves[i] = staff
+  end
+  return staves
+end
+
+--- Write the music of one staff, as a variable.
+-- @return A list of lines, and the music expression that uses them
+local function staff_music(channel, song, name, layout)
+  local lines = {}
+  local mode = channel.percussion and '\\drummode {' or '{'
+  table.insert(lines, name .. 'Music = ' .. mode)
+  if not channel.percussion then
+    table.insert(lines, '  ' .. clef_to_lilypond(clef_of(channel, layout)))
+    if channel.transposition then
+      -- What the written middle C sounds as, for LilyPond's own MIDI output.
+      table.insert(lines, '  \\transposition ' .. pitch_to_lilypond(
+        Pitch.c4 + interval_of(channel.transposition)))
+    end
+    local key = first_value(keys_of(channel, song))
+    if key then
+      table.insert(lines, '  ' .. key_to_lilypond(key))
+    end
+  end
+  local first_measure = make_measures(song, 1)[1]
+  table.insert(lines, '  ' .. signature_to_lilypond(first_measure.signature))
+  if first_measure.is_pickup then
+    table.insert(lines, '  \\partial '
+      .. scaled_duration(first_measure.length))
+  end
+  local tempo = first_value(song.tempo)
+  if tempo then
+    table.insert(lines, '  ' .. tempo_to_lilypond(tempo))
+  end
+  table.insert(lines, '  ' .. channel_to_lilypond(channel, song, layout))
+  table.insert(lines, '}')
+  table.insert(lines, '')
+
+  local music = '\\' .. name .. 'Music'
+  local changes = changes_to_lilypond(song, layout, channel)
+  if changes then
+    table.insert(lines, name .. 'Changes = { ' .. changes .. ' }')
+    table.insert(lines, '')
+    music = '<< \\' .. name .. 'Changes ' .. music .. ' >>'
+  end
+  return lines, music
 end
 
 --- Generate a complete part for a single channel.
@@ -900,41 +1250,45 @@ part_to_lilypond = function(channel, song, part_id, layout)
   local short_name = channel.short_name
     or first_characters(part_name, 3) .. '.'
 
-  -- Music variable - use letter-based ID to avoid LilyPond parsing issues
-  local safe_id = number_to_id(part_id)
-  local var_name = 'part' .. safe_id .. 'Music'
-  table.insert(lines, var_name .. ' = {')
-  table.insert(lines, '  ' .. clef_to_lilypond(channel.clef))
-  local key = first_value(song.key)
-  if key then
-    table.insert(lines, '  ' .. key_to_lilypond(key))
-  end
-  local first_measure = make_measures(song, 1)[1]
-  table.insert(lines, '  ' .. signature_to_lilypond(first_measure.signature))
-  local tempo = first_value(song.tempo)
-  if tempo then
-    table.insert(lines, '  ' .. tempo_to_lilypond(tempo))
-  end
-  table.insert(lines, '  ' .. channel_to_lilypond(channel, song, layout))
-  table.insert(lines, '}')
-  table.insert(lines, '')
-
-  local music = '\\' .. var_name
-  local changes = changes_to_lilypond(song, layout)
-  if changes then
-    local changes_name = 'part' .. safe_id .. 'Changes'
-    table.insert(lines, changes_name .. ' = { ' .. changes .. ' }')
-    table.insert(lines, '')
-    music = '<< \\' .. changes_name .. ' ' .. music .. ' >>'
+  -- Variable names have letters only, which is all that LilyPond allows.
+  local name = 'part' .. number_to_id(part_id)
+  local staves = staves_of(channel, layout)
+  local musics = {}
+  for i, staff in ipairs(staves) do
+    local staff_name = name
+    if #staves > 1 then staff_name = name .. (i == 1 and 'Upper' or 'Lower') end
+    local staff_lines
+    staff_lines, musics[i] = staff_music(staff, song, staff_name, layout)
+    for _, line in ipairs(staff_lines) do table.insert(lines, line) end
   end
 
   -- Staff definition
-  table.insert(lines, 'part' .. safe_id .. 'Staff = \\new Staff \\with {')
+  local kind = #staves > 1 and 'PianoStaff'
+    or channel.percussion and 'DrumStaff' or 'Staff'
+  table.insert(lines, name .. 'Staff = \\new ' .. kind .. ' \\with {')
   table.insert(lines, '  instrumentName = ' .. quote(part_name))
   table.insert(lines, '  shortInstrumentName = ' .. quote(short_name))
-  table.insert(lines, '} { ' .. music .. ' }')
+  if #staves > 1 then
+    table.insert(lines, '} << \\new Staff { ' .. musics[1]
+      .. ' } \\new Staff { ' .. musics[2] .. ' } >>')
+  else
+    table.insert(lines, '} { ' .. musics[1] .. ' }')
+  end
 
   return table.concat(lines, '\n')
+end
+
+--- The layout block, with room for the longest of some names of parts.
+local function layout_block(names)
+  local longest = 0
+  for _, name in ipairs(names) do
+    local _, characters = name:gsub('[^\128-\191]', '')
+    longest = math.max(longest, characters)
+  end
+  -- LilyPond leaves 15 mm by itself. The music needs most of the page.
+  if longest <= 10 then return '  \\layout { }' end
+  return compat.format('  \\layout { indent = %d\\mm }',
+    math.min(2 * longest + 4, 60))
 end
 
 --- Generate a standalone part score for a single channel.
@@ -943,7 +1297,10 @@ end
 -- @param part_id Unique identifier for the part
 -- @return Complete LilyPond file content for this part
 standalone_part_to_lilypond = function(channel, song, part_id, layout)
-  local safe_id = number_to_id(part_id)
+  layout = layout or make_layout(song)
+  local staff = '\\part' .. number_to_id(part_id) .. 'Staff'
+  local chords = harmony_line(song, layout, channel)
+  if chords then staff = '<< ' .. chords .. ' ' .. staff .. ' >>' end
   local lines = {
     '\\version "2.24.0"',
     '',
@@ -952,8 +1309,8 @@ standalone_part_to_lilypond = function(channel, song, part_id, layout)
     part_to_lilypond(channel, song, part_id, layout),
     '',
     '\\score {',
-    '  \\part' .. safe_id .. 'Staff',
-    '  \\layout { }',
+    '  ' .. staff,
+    layout_block{part_name_of(channel, part_id)},
     '  \\midi { }',
     '}',
   }
@@ -982,12 +1339,18 @@ conductor_score_to_lilypond = function(song, layout)
 
   -- Create the score with all staves
   table.insert(lines, '\\score {')
+  local chords = harmony_line(song, layout)
+  if chords then table.insert(lines, '  << ' .. chords) end
   table.insert(lines, '  \\new StaffGroup <<')
   for _, ref in ipairs(staff_refs) do
     table.insert(lines, ref)
   end
-  table.insert(lines, '  >>')
-  table.insert(lines, '  \\layout { }')
+  table.insert(lines, chords and '  >> >>' or '  >>')
+  local names = {}
+  for i, channel in ipairs(song.channels) do
+    names[i] = part_name_of(channel, i)
+  end
+  table.insert(lines, layout_block(names))
   table.insert(lines, '  \\midi { }')
   table.insert(lines, '}')
 
