@@ -76,6 +76,22 @@ for i, dynamic in dynamics_list do
   dynamics[dynamic.short_name] = dynamic
 end
 
+--- The dynamic whose volume is nearest to a volume.
+-- Only silence is niente.
+-- @tparam number volume From 0 to 1
+-- @treturn Dynamic
+function dynamic_of_volume(volume)
+  if volume <= 0 then return dynamics.niente end
+  local best
+  for _, dynamic in ipairs(dynamics_list) do
+    if dynamic.volume > 0 and (not best or math.abs(dynamic.volume - volume)
+        < math.abs(best.volume - volume)) then
+      best = dynamic
+    end
+  end
+  return best
+end
+
 return _M
 
 -- -- Literally "forced", denotes an abrupt, fierce accent

@@ -322,6 +322,38 @@ describe('FigureTest', function()
   end)
 end)
 
+describe('Figures without a duration', function()
+  local Figure = require('musica.figure').Figure
+
+  it('should last until their notes end', function()
+    local melody = Figure{melody={{pitch=60, duration=1}, {duration=2}}}
+    expect(melody.duration).to.be_equal_to(3)
+    expect(#melody.notes).to.be_equal_to(1)
+    expect((melody .. melody).notes[2].time).to.be_equal_to(3)
+    expect(Figure{notes={{pitch=60, time=1, duration=1}}}.duration)
+      .to.be_equal_to(2)
+    expect(Figure{duration=8, melody={{pitch=60, duration=1}}}.duration)
+      .to.be_equal_to(8)
+    expect(function() Figure{melody={{pitch=60}}} end).to.throw()
+  end)
+
+  it('should merge with any other', function()
+    local short = Figure{melody={{pitch=60, duration=1}}}
+    local long = Figure{melody={{pitch=62, duration=2}}}
+    expect((short + long).duration).to.be_equal_to(2)
+    expect((short:transpose(1) + long + short).duration).to.be_equal_to(2)
+    expect((short * 3 + long).duration).to.be_equal_to(3)
+    expect((short * 2 + long * 2).duration).to.be_equal_to(4)
+    local whole = Figure{duration=4, notes={}}
+    short.duration = 3
+    expect(function() return short + whole end).to.throw()
+    short.duration = 1
+    expect((short + whole).duration).to.be_equal_to(4)
+    expect((whole + short).duration).to.be_equal_to(4)
+    expect(function() return whole + Figure{duration=3} end).to.throw()
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end
