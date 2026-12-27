@@ -368,7 +368,8 @@ local function simplify(timeline)
 end
 
 --- Return a track that starts with the instrument that MIDI starts with, on
--- each MIDI channel that it plays.
+-- each MIDI channel that it plays. A drum kit stays, since no program stands
+-- for not having chosen one.
 local function with_first_program(track)
   local events, is_seen = {}, {}
   for _, event in ipairs(track.events) do
@@ -446,7 +447,9 @@ function add_midi_file_to_song(song, midi_file)
     timeline_of(nil), timeline_of(nil), timeline_of(nil)
 
   local function part_of(track, midi_channel)
+    -- MIDI starts with program 0. A drum kit that is not chosen has none.
     local program = programs[midi_channel]
+      or midi_channel ~= PERCUSSION_CHANNEL and 0 or nil
     local part_key = compat.format('%d %d %d', track, midi_channel,
                                    program or -1)
     local part = part_by_key[part_key]
@@ -528,7 +531,7 @@ function add_midi_file_to_song(song, midi_file)
   song.title = song.title or title
   for _, part in ipairs(parts) do
     local percussion = part.midi_channel == PERCUSSION_CHANNEL
-    local program = part.program or not percussion and 0 or nil
+    local program = part.program
     local figure = Figure{duration = duration}
     for _, note in ipairs(part.notes) do
       figure.notes:insert(Note{

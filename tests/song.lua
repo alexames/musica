@@ -495,6 +495,18 @@ describe('Songs and lua-midi 2', function()
     expect(file:__tobytes()).to.be_equal_to(before)
   end)
 
+  it('should join the parts of format 2 that play one instrument', function()
+    local tracks = {}
+    for i = 1, 3 do
+      tracks[i] = midi.Track.from_notes{midi.Note(0, 480, 0, 58 + 2 * i, 100)}
+    end
+    local song = musica.Song{
+      midi_file=midi.MidiFile{format=2, ticks=480, tracks=tracks}}
+    expect(#song.channels).to.be_equal_to(1)
+    expect(#song.channels[1].figure_instances[1].figure.notes)
+      .to.be_equal_to(3)
+  end)
+
   it('should keep names of parts whatever the title is', function()
     local file = song_with({{pitch=60, duration=1}},
       {title='Tune'}, {part_name='Violin I'}):__tomidifile()
