@@ -349,6 +349,36 @@ describe('ArpeggiateTest', function()
   end)
 end)
 
+describe('Voicings', function()
+  local musica = require 'musica'
+
+  it('should be spread out', function()
+    expect(musica.Chord('C'):open():get_pitches()).to.be_equal_to(
+      llx.List{musica.Pitch.c4, musica.Pitch.g4, musica.Pitch.e5})
+    expect(musica.Chord('Cmaj7'):drop{2}:get_pitches()).to.be_equal_to(
+      llx.List{musica.Pitch.g3, musica.Pitch.c4, musica.Pitch.e4,
+               musica.Pitch.b4})
+    for _, position in ipairs{4, 5, 0, -1} do
+      expect(function() musica.Chord('C'):drop{position} end).to.throw()
+      expect(function() musica.Chord('C'):open{position} end).to.throw()
+    end
+  end)
+
+  it('should not change the quality that chords share', function()
+    local chord = musica.Chord('C')
+    chord.voicing:insert(musica.PitchInterval.octave)
+    expect(#musica.Quality.major.pitch_intervals).to.be_equal_to(3)
+    expect(#musica.Chord('G').voicing).to.be_equal_to(3)
+  end)
+
+  it('should have altered dominants', function()
+    for _, symbol in ipairs{'C7#5b9', 'C7#5#9', 'C13b9', 'C9#11', 'Cmmaj9',
+                            'C13sus4', 'C7b13'} do
+      expect(musica.Chord(symbol):symbol()).to.be_equal_to(symbol)
+    end
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end

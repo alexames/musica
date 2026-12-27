@@ -408,6 +408,33 @@ describe('PitchIntervalTest', function()
   end)
 end)
 
+describe('Names of intervals', function()
+  local PitchInterval = require('musica.pitch_interval').PitchInterval
+
+  it('should be read and written', function()
+    for name, semitones in pairs{P1=0, m3=3, A4=6, d5=6, P8=12, M9=14, P15=24,
+                                 dd7=8, ['-m2']=-1, ['-P5']=-7} do
+      local interval = PitchInterval(name)
+      expect(llx.tointeger(interval)).to.be_equal_to(semitones)
+      expect(interval:name()).to.be_equal_to(name)
+    end
+    for _, name in ipairs{'P3', 'M5', 'x2', 'P0', '', 'm',
+                          'P99999999999999999999'} do
+      expect(function() PitchInterval(name) end).to.throw()
+    end
+  end)
+
+  it('should be inverted and made simple', function()
+    for name, inversion in pairs{P1='P8', m3='M6', A4='d5', M9='m7',
+                                 ['-P5']='-P4'} do
+      expect(PitchInterval(name):inversion():name()).to.be_equal_to(inversion)
+    end
+    expect(PitchInterval('M9'):simple():name()).to.be_equal_to('M2')
+    expect(PitchInterval('P15'):simple():name()).to.be_equal_to('P8')
+    expect(PitchInterval('-m10'):simple():name()).to.be_equal_to('-m3')
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end

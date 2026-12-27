@@ -226,6 +226,12 @@ describe('identify_chord', function()
     expect(symbol_of('C5', 'E3', 'G4', 'E5')).to.be_equal_to('C/E')
   end)
 
+  it('should prefer a plain name to a rare one on another note', function()
+    expect(symbol_of('G3', 'B3', 'F4', 'A4', 'C5', 'E5')).to.be_equal_to('G13')
+    expect(symbol_of('C4', 'E4', 'A4', 'D5')).to.be_equal_to('C6/9')
+    expect(symbol_of('D4', 'F4', 'G4', 'A4')).to.be_equal_to('Dmadd11')
+  end)
+
   it('should accept a seventh without its fifth', function()
     expect(symbol_of('G3', 'B3', 'F4')).to.be_equal_to('G7')
   end)
@@ -377,6 +383,49 @@ describe('More scales', function()
         'major_blues', 'major_pentatonic', 'minor_pentatonic'} do
       expect(Mode[name]:octave_interval()).to.be_equal_to(PitchInterval.octave)
     end
+  end)
+end)
+
+describe('Chords of a scale', function()
+  local musica = require 'musica'
+  local Chord = musica.Chord
+  local c_major = musica.Scale{tonic=musica.Pitch.c4, mode=musica.Mode.major}
+
+  it('should have their names', function()
+    local names = {}
+    for i, chord in ipairs(musica.diatonic_chords(c_major, 4)) do
+      names[i] = chord:symbol()
+    end
+    expect(table.concat(names, ' '))
+      .to.be_equal_to('Cmaj7 Dm7 Em7 Fmaj7 G7 Am7 Bm7b5')
+  end)
+
+  it('should have tritone substitutes', function()
+    expect(musica.tritone_substitute(Chord('G7')):symbol())
+      .to.be_equal_to('Db7')
+    for symbol, substitute in pairs{Db7='G7', Ab7='D7', Bb7='E7', F7='B7',
+                                    D7='Ab7', E7='Bb7', B7='F7'} do
+      expect(musica.tritone_substitute(Chord(symbol)):symbol())
+        .to.be_equal_to(substitute)
+    end
+  end)
+
+  it('should have names in scales without seven notes', function()
+    local whole = musica.Scale{tonic=musica.Pitch.c4,
+                               mode=musica.Mode.whole_tone}
+    for _, chord in ipairs(musica.diatonic_chords(whole)) do
+      expect(chord:symbol():sub(-3)).to.be_equal_to('aug')
+    end
+    -- One of seven notes keeps its own spelling: B D F# Ab, not G#.
+    local hungarian = musica.Scale{tonic=musica.Pitch.c4,
+                                   mode=musica.Mode.hungarian_minor}
+    for _, pitch in ipairs(
+        musica.diatonic_chord(hungarian, 6, 4):get_pitches()) do
+      local degree = hungarian:to_pitch(hungarian:to_scale_index(pitch))
+      expect(degree:name()).to.be_equal_to(pitch:name())
+    end
+    -- The fourth note would be the first again.
+    expect(function() musica.diatonic_chord(whole, 0, 4) end).to.throw()
   end)
 end)
 

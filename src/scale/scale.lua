@@ -110,6 +110,16 @@ Scale = llx.class 'Scale' {
     return result
   end,
 
+  --- The scale with the same notes that starts on another degree.
+  -- @function Scale:relative
+  -- @tparam Scale self
+  -- @tparam table args
+  -- @tparam[opt] Mode args.mode The mode of the result
+  -- @tparam[opt] number args.scale_index Its tonic, as a degree of this scale
+  -- from 0. One of the two is needed.
+  -- @tparam[opt] Direction args.direction With a mode, Direction.down gives the
+  -- tonic below this one instead of above
+  -- @treturn Scale
   relative = function(self, args)
     check_arguments{self=Scale,
                     args=Schema{type=Table,
@@ -122,13 +132,15 @@ Scale = llx.class 'Scale' {
     if mode then
       scale_index = self.mode:relative(mode)
       if not scale_index then
-        error("unrelated mode")
+        error('Scale:relative: the mode does not have the same notes', 2)
       end
-      if direction == Direction.down then
+      if direction == Direction.down and scale_index > 0 then
         scale_index = scale_index - compat.len(self)
       end
     elseif scale_index ~= nil then
       mode = self.mode:rotate_left(scale_index)
+    else
+      error('Scale:relative: a mode or a scale_index is needed', 2)
     end
 
     local tonic_scale_index =
@@ -219,18 +231,6 @@ local FindChordArgs = Schema{
   required={'scale', 'quality'},
 }
 
--- Whether two qualities have the same intervals in semitones, however spelled.
-local function sounds_like(a, b)
-  local a_intervals, b_intervals = a.pitch_intervals, b.pitch_intervals
-  if #a_intervals ~= #b_intervals then return false end
-  for i = 1, #a_intervals do
-    if tointeger(a_intervals[i]) ~= tointeger(b_intervals[i]) then
-      return false
-    end
-  end
-  return true
-end
-
 --- Finds a chord of a quality among the chords of a scale.
 -- Chords match by sound: a scale without seven notes cannot spell every triad
 -- in thirds, so C E Ab in a whole-tone scale is an augmented triad.
@@ -258,7 +258,7 @@ function find_chord(args)
         end, relative_scale_indices)
       local test_quality = Quality{pitches=scale[absolute_scale_indices]}
 
-      if sounds_like(test_quality, quality) then
+      if test_quality:sounds_like(quality) then
         if number_found == nth then
           return Chord{root=scale:to_pitch(root_scale_index),
                        quality=quality}

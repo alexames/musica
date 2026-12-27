@@ -165,6 +165,36 @@ describe('ModeTest', function()
   end)
 end)
 
+describe('More modes', function()
+  local modes = require 'musica.modes'
+  local Mode = require('musica.mode').Mode
+
+  it('should each fill an octave and have a name', function()
+    for _, name in ipairs(modes.mode_names) do
+      local sum = 0
+      for _, step in ipairs(Mode[name].semitone_intervals) do
+        sum = sum + llx.tointeger(step)
+      end
+      expect(sum).to.be_equal_to(12)
+      expect(modes.name_of_mode(Mode[name])).to_not.be_nil()
+    end
+    expect(modes.name_of_mode(Mode.altered)).to.be_equal_to('altered')
+    expect(modes.name_of_mode(Mode.ionian)).to.be_equal_to('major')
+  end)
+
+  it('should be relative to itself without moving', function()
+    expect(Mode.major:relative(Mode.major)).to.be_equal_to(0)
+    expect(Mode.major:relative(Mode.blues)).to.be_nil()
+  end)
+
+  it('should not change with the list it was made from', function()
+    local steps = llx.List{2, 2, 1, 2, 2, 2, 1}
+    local mode = Mode(steps)
+    steps[1] = 9
+    expect(mode == Mode.major).to.be_truthy()
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end

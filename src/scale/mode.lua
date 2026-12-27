@@ -28,6 +28,8 @@ end
 
 Mode = class 'Mode' {
   __init = function(self, semitone_intervals)
+    -- A copy, so that changing the caller's list does not change the mode.
+    semitone_intervals = List(semitone_intervals)
     self.semitone_intervals = semitone_intervals
     local pitch_intervals = {}
     for i, v in ipairs(intervals_to_indices(semitone_intervals)) do
@@ -36,8 +38,10 @@ Mode = class 'Mode' {
     self.pitch_intervals = Spiral(pitch_intervals)
   end,
 
+  --- The degree, from 0, of this mode on which another mode starts.
+  -- @return A number, or nil when the modes do not have the same notes
   relative = function(self, mode)
-    for i=1, #self.semitone_intervals do
+    for i=0, #self.semitone_intervals - 1 do
       local relative_intervals = List.__shl(self.semitone_intervals, i)
       if relative_intervals == mode.semitone_intervals then
         return i

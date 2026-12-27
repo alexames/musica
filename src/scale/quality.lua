@@ -12,6 +12,7 @@ local util = require 'musica.util'
 local _ENV, _M = llx.environment.create_module_environment()
 
 local multi_index = util.multi_index
+local tointeger = llx.tointeger
 local Pitch = pitch.Pitch
 local PitchInterval = pitch_interval.PitchInterval
 
@@ -69,6 +70,20 @@ Quality = llx.class 'Quality' {
       end
     end
     self.pitch_intervals = pitch_intervals
+  end,
+
+  --- Whether another quality has the same intervals in semitones, however
+  -- either is spelled.
+  -- @tparam Quality self
+  -- @tparam Quality other
+  -- @treturn boolean
+  sounds_like = function(self, other)
+    local intervals, others = self.pitch_intervals, other.pitch_intervals
+    if #intervals ~= #others then return false end
+    for i, interval in ipairs(intervals) do
+      if tointeger(interval) ~= tointeger(others[i]) then return false end
+    end
+    return true
   end,
 
   --- What a chord symbol has after its root, such as "m7" and "" for major.
@@ -228,10 +243,68 @@ local QUALITIES = {
   {'power', '5',
    {{0, 0}, {4, 7}},
    {}},
+  {'dominant_seventh_flat_thirteenth', '7b13',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}, {12, 20}},
+   {}},
+  {'augmented_seventh_flat_ninth', '7#5b9',
+   {{0, 0}, {2, 4}, {4, 8}, {6, 10}, {8, 13}},
+   {'aug7b9', '+7b9', '7b9#5'}},
+  {'augmented_seventh_sharp_ninth', '7#5#9',
+   {{0, 0}, {2, 4}, {4, 8}, {6, 10}, {8, 15}},
+   {'aug7#9', '+7#9', '7#9#5', '7alt', 'alt'}},
+  {'dominant_seventh_flat_fifth_flat_ninth', '7b5b9',
+   {{0, 0}, {2, 4}, {4, 6}, {6, 10}, {8, 13}},
+   {'7b9b5'}},
+  {'augmented_ninth', '9#5',
+   {{0, 0}, {2, 4}, {4, 8}, {6, 10}, {8, 14}},
+   {'aug9', '+9'}},
+  {'dominant_ninth_flat_fifth', '9b5',
+   {{0, 0}, {2, 4}, {4, 6}, {6, 10}, {8, 14}},
+   {}},
+  {'dominant_ninth_sharp_eleventh', '9#11',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}, {8, 14}, {10, 18}},
+   {}},
+  {'major_ninth_sharp_eleventh', 'maj9#11',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 11}, {8, 14}, {10, 18}},
+   {'M9#11'}},
+  {'dominant_thirteenth_sharp_eleventh', '13#11',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}, {8, 14}, {10, 18}, {12, 21}},
+   {}},
+  {'dominant_thirteenth_flat_ninth', '13b9',
+   {{0, 0}, {2, 4}, {4, 7}, {6, 10}, {8, 13}, {12, 21}},
+   {}},
+  {'dominant_thirteenth_suspended_fourth', '13sus4',
+   {{0, 0}, {3, 5}, {4, 7}, {6, 10}, {8, 14}, {12, 21}},
+   {'13sus'}},
+  {'minor_major_ninth', 'mmaj9',
+   {{0, 0}, {2, 3}, {4, 7}, {6, 11}, {8, 14}},
+   {'mM9', 'mMaj9', 'm(maj9)', 'minmaj9', '-maj9'}},
+  {'half_diminished_ninth', 'm9b5',
+   {{0, 0}, {2, 3}, {4, 6}, {6, 10}, {8, 14}},
+   {'\195\1849', 'min9b5', '-9b5'}},
+  {'diminished_major_seventh', 'dimmaj7',
+   {{0, 0}, {2, 3}, {4, 6}, {6, 11}},
+   {'dimM7', 'omaj7', '\194\176maj7'}},
+  {'added_eleventh', 'add11',
+   {{0, 0}, {2, 4}, {4, 7}, {10, 17}},
+   {'add4'}},
+  {'minor_added_eleventh', 'madd11',
+   {{0, 0}, {2, 3}, {4, 7}, {10, 17}},
+   {'madd4'}},
+  {'major_flat_fifth', 'majb5',
+   {{0, 0}, {2, 4}, {4, 6}},
+   {'(b5)'}},
 }
+
+-- The last of QUALITIES that is common. The notes of the rarer ones after it
+-- are often better called something plainer, without a fifth or on a bass.
+local LAST_COMMON = 'power'
 
 --- Every quality that has a name, the plainest first.
 qualities = llx.List{}
+
+--- How many of `qualities`, from the first, are common.
+common_quality_count = 0
 
 local quality_by_symbol = {}
 
@@ -245,6 +318,7 @@ for _, row in ipairs(QUALITIES) do
   Quality[name] = quality
   qualities:insert(quality)
   symbols:insert(symbol)
+  if name == LAST_COMMON then common_quality_count = #qualities end
   quality_by_symbol[symbol] = quality
   for _, alias in ipairs(aliases) do quality_by_symbol[alias] = quality end
 end
