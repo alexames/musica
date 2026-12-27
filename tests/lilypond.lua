@@ -637,6 +637,104 @@ describe('Sheet music for players', function()
   end)
 end)
 
+describe('Sheet music of several voices and parts', function()
+  local musica = require 'musica'
+  local Dynamic, dynamics = musica.Dynamic, musica.dynamics
+
+  local function n(pitch, time, duration, dynamic)
+    return Note{pitch=pitch, time=time, duration=duration, volume=dynamic}
+  end
+
+  local function solo(notes, args, song_args)
+    local song = Song(song_args)
+    args.part_name = args.part_name or 'Solo'
+    song.channels = List{channel_of(notes, args)}
+    return song:tolilypond().Solo
+  end
+
+  local function has(text, wanted)
+    if not text:find(wanted, 1, true) then
+      error(('no %s in:\n%s'):format(wanted, text))
+    end
+  end
+
+  local function count(text, wanted)
+    local total, position = 0, 1
+    while true do
+      local _, finish = text:find(wanted, position, true)
+      if not finish then return total end
+      total, position = total + 1, finish + 1
+    end
+  end
+
+  it('should write a rest in a pickup that a part does not play', function()
+    local song = Song{pickup=1}
+    song.channels = List{channel_of({n(60, 0, 2)}, {part_name='A'}),
+                         channel_of({n(60, 1, 4)}, {part_name='B'})}
+    has(song:tolilypond().B, 'r4 |')
+  end)
+
+  it('should choose a clef for what is written', function()
+    has(solo({n(51, 0, 1), n(55, 1, 1)}, {transposition=-21}), 'clef treble')
+    has(solo({n(51, 0, 1), n(55, 1, 1)}, {}), 'clef bass')
+  end)
+
+  it('should write one dynamic for voices that share it', function()
+    local text = solo({n(48, 0, 4, dynamics.mf), n(72, 0, 2, dynamics.mf),
+                       n(74, 2, 2, dynamics.mf)}, {})
+    expect(count(text, '\\mf')).to.be_equal_to(1)
+  end)
+
+  it('should write a dynamic again after another voice changed it', function()
+    local text = solo({
+      n(72, 0, 4, dynamics.f), n(48, 0, 2, dynamics.f),
+      n(72, 4, 4, dynamics.p),
+      n(72, 8, 4, dynamics.p), n(48, 8, 2, dynamics.f)}, {})
+    expect(count(text, '\\f')).to.be_equal_to(2)
+  end)
+
+  it('should write the dynamics of voices that differ', function()
+    local text = solo({
+      n(72, 0, 4, dynamics.f), n(48, 1, 1, dynamics.p), n(50, 2, 1, dynamics.p),
+      n(72, 4, 4, dynamics.f)}, {})
+    expect(count(text, '\\f')).to.be_equal_to(1)
+    expect(count(text, '\\p')).to.be_equal_to(1 + count(text, '\\part'))
+  end)
+
+  it('should give both staves of a piano the same rhythm', function()
+    local text = solo({n(53, 7.509375, 0.572917), n(72, 6.966667, 0.701042),
+                       n(71, 5.079167, 1.416667)}, {clef='grand'})
+    expect(text:find('~%s*}')).to.be_nil()
+  end)
+
+  it('should leave room for the music beside a long name', function()
+    has(solo({n(60, 0, 1)}, {instrument=nil, part_name='Solo'}), 'layout { }')
+    local song = Song{}
+    song.channels = List{channel_of({n(60, 0, 1)}, {part_name=('x'):rep(90)})}
+    has(song:tolilypond().Conductor, 'indent = 60')
+    song.channels[1].part_name = ('\208\163'):rep(14)
+    has(song:tolilypond().Conductor, 'indent = 32')
+  end)
+
+  it('should write every chord symbol, as the part reads it', function()
+    local harmony = musica.Progression{chords='C F G C'}
+    local notes = {n(60, 0, 4)}
+    has(solo(notes, {}, {harmony=harmony}), '"G"4*4/1 "C"4*4/1')
+    has(solo(notes, {transposition=-2}, {harmony=harmony}),
+      '"D"4*4/1 "G"4*4/1 "A"4*4/1 "D"4*4/1')
+    has(solo(notes, {transposition=-12}, {harmony=harmony}), '"C"4*4/1 "F"')
+  end)
+
+  it('should write a dynamic that LilyPond does not know', function()
+    local sffp = Dynamic('sforzato', 'sffp', 0.9)
+    has(solo({n(60, 0, 4, sffp)}, {}), 'c\'1-#(make-dynamic-script "sffp")')
+  end)
+
+  it('should write two drums of one name as one note', function()
+    has(solo({n(32, 0, 4), n(33, 0, 4)}, {percussion=true}), ' wbh1')
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end

@@ -40,7 +40,8 @@ local styles = tostringf_module.styles
 -- `pickup` is the length in beats of a short first measure, if there is one. It
 -- must be a length that a time signature can have, at most a whole measure.
 -- `harmony` is a Progression, or a Timeline of chords, whose symbols sheet
--- music shows above the staves.
+-- music shows above the staves. The part of a transposing instrument has them
+-- transposed.
 Song = class 'Song' {
   __init = function(self, args)
     self.channels = args and args.channels or llx.List{}
