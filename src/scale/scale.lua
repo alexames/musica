@@ -110,6 +110,16 @@ Scale = llx.class 'Scale' {
     return result
   end,
 
+  --- The scale with the same notes that starts on another degree.
+  -- @function Scale:relative
+  -- @tparam Scale self
+  -- @tparam table args
+  -- @tparam[opt] Mode args.mode The mode of the result
+  -- @tparam[opt] number args.scale_index Its tonic, as a degree of this scale
+  -- from 0. One of the two is needed.
+  -- @tparam[opt] Direction args.direction With a mode, Direction.down gives the
+  -- tonic below this one instead of above
+  -- @treturn Scale
   relative = function(self, args)
     check_arguments{self=Scale,
                     args=Schema{type=Table,
@@ -122,13 +132,15 @@ Scale = llx.class 'Scale' {
     if mode then
       scale_index = self.mode:relative(mode)
       if not scale_index then
-        error("unrelated mode")
+        error('Scale:relative: the mode does not have the same notes', 2)
       end
-      if direction == Direction.down then
+      if direction == Direction.down and scale_index > 0 then
         scale_index = scale_index - compat.len(self)
       end
     elseif scale_index ~= nil then
       mode = self.mode:rotate_left(scale_index)
+    else
+      error('Scale:relative: a mode or a scale_index is needed', 2)
     end
 
     local tonic_scale_index =

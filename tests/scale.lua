@@ -407,6 +407,19 @@ describe('FindChordTest', function()
   end)
 end)
 
+describe('Relative scales', function()
+  local musica = require 'musica'
+
+  it('should stay when the mode is the same', function()
+    local scale = musica.Scale{tonic=musica.Pitch.c4, mode=musica.Mode.major}
+    for _, direction in ipairs{1, -1} do
+      expect(scale:relative{mode=musica.Mode.major, direction=direction})
+        .to.be_equal_to(scale)
+    end
+    expect(function() scale:relative{} end).to.throw()
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end
