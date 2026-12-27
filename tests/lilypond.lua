@@ -701,6 +701,35 @@ describe('Sheet music of several voices and parts', function()
     expect(count(text, '\\p')).to.be_equal_to(1 + count(text, '\\part'))
   end)
 
+  it('should mark a voice that has no mark of its own', function()
+    local text = solo({
+      n(72, 0, 1, dynamics.p), n(48, 0, 4, dynamics.p), n(74, 1, 3, dynamics.f),
+      n(76, 4, 4, dynamics.f), n(50, 4, 2, dynamics.p),
+      n(48, 6, 2, dynamics.p)}, {})
+    has(text, 'd2\\p c2')
+    has(text, "d''2.\\f |\n  e''1 }")
+  end)
+
+  it('should share dynamics again when a voice has stopped', function()
+    local text = solo({
+      n(72, 0, 4, dynamics.f), n(60, 0, 2, dynamics.f), n(48, 1, 1, dynamics.p),
+      n(72, 4, 4, dynamics.mf), n(60, 4, 2, dynamics.mf),
+      n(72, 8, 4, dynamics.p), n(60, 8, 2, dynamics.p)}, {})
+    local before = count(text, '\\part')
+    expect(count(text, '\\p') - before).to.be_equal_to(2)
+  end)
+
+  it('should write the dynamic of the melody in a chord', function()
+    has(solo({n(48, 0, 4, dynamics.p), n(72, 0, 4, dynamics.f)}, {}), '1\\f')
+  end)
+
+  it('should spell chord symbols as a respelled key', function()
+    has(solo({n(60, 0, 4)}, {transposition=-9}, {
+      key=Scale{tonic=Pitch.fsharp4, mode=Mode.major},
+      harmony=musica.Progression{chords='F# C#7/E# D#m'}}),
+      '"Eb"4*4/1 "Bb7/D"4*4/1 "Cm"4*4/1')
+  end)
+
   it('should give both staves of a piano the same rhythm', function()
     local text = solo({n(53, 7.509375, 0.572917), n(72, 6.966667, 0.701042),
                        n(71, 5.079167, 1.416667)}, {clef='grand'})

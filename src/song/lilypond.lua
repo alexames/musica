@@ -567,8 +567,8 @@ local function gather_chords(events)
 end
 
 --- The keys of a song as a part reads them.
--- @return A Timeline, and a table that has true for each key in it that is
--- spelled another way than the transposition says
+-- @return A Timeline, and a table that has, for each key in it that is spelled
+-- another way than the transposition says, the interval between the two
 local function keys_of(channel, song)
   local keys = timeline_of(song.key)
   if not channel.transposition then return keys, {} end
@@ -579,9 +579,10 @@ local function keys_of(channel, song)
     -- Not in a key with more sharps or flats than there are notes.
     local sharps = key_signature.key_signature_of(key)
     if math.abs(sharps) > 7 then
-      key = key:transpose(PitchInterval{
-        number = sharps > 0 and 1 or -1, semitone_interval = 0})
-      is_respelled[key] = true
+      local respelling = PitchInterval{
+        number = sharps > 0 and 1 or -1, semitone_interval = 0}
+      key = key:transpose(respelling)
+      is_respelled[key] = respelling
     end
     result:set(time, key)
   end
@@ -638,7 +639,7 @@ local function chord_marks(chord)
   for _, note in ipairs(chord.notes) do
     local mark = note.articulation and ARTICULATION_MARKS[note.articulation]
     if mark and not marks:find(mark, 1, true) then marks = marks .. mark end
-    dynamic = dynamic or note.dynamic
+    dynamic = note.dynamic or dynamic  -- That of the highest note counts.
   end
   return marks, dynamic
 end
@@ -652,7 +653,7 @@ end
 
 --- Add dynamics to the marks of the notes of a staff, where they change.
 -- A mark counts for every voice until two that sound together differ. From then
--- on each voice has its own, until all have the same again.
+-- on each voice needs its own, until those that sound have the same again.
 local function mark_dynamics(voices)
   local segments = {}
   for number, voice in ipairs(voices) do
@@ -670,12 +671,14 @@ local function mark_dynamics(voices)
     return a.voice < b.voice
   end)
 
-  local shared, last_written  -- `shared` is nil while voices differ.
+  -- `shared` counts for all voices unless they differ. Else `own` has what each
+  -- has a mark of its own for.
+  local shared, last_written, last_voice
   local is_shared = true
   local own, sounding = {}, {}
   local function write(segment)
     segment.marks = segment.marks .. dynamic_to_lilypond(segment.dynamic)
-    last_written = segment.dynamic
+    last_written, last_voice = segment.dynamic, segment.voice
   end
 
   local first = 1
@@ -698,7 +701,8 @@ local function mark_dynamics(voices)
       end
       if differs then
         is_shared = false
-        for number = 1, #voices do own[number] = shared end
+        own = {}
+        if last_voice then own[last_voice] = shared end
         for _, segment in ipairs(group) do
           write(segment)
           own[segment.voice] = segment.dynamic
@@ -717,11 +721,12 @@ local function mark_dynamics(voices)
         end
       end
       if #group > 0 then
-        is_shared = true
-        for number = 1, #voices do
-          if own[number] ~= own[1] then is_shared = false end
+        is_shared, shared = true, last_written
+        for number, segment in pairs(sounding) do
+          if segment.finish > start and own[number] ~= last_written then
+            is_shared = false
+          end
         end
-        shared = is_shared and own[1] or nil
       end
     end
   end
@@ -1121,6 +1126,8 @@ end
 local function harmony_to_lilypond(song, layout, channel)
   local transposition = channel and channel.transposition
     and interval_of(channel.transposition) * -1
+  local keys, is_respelled
+  if transposition then keys, is_respelled = keys_of(channel, song) end
   local last = layout.measures[#layout.measures]
   local finish = last and last.start + last.length or 0
   local output, position = {}, 0
@@ -1140,7 +1147,12 @@ local function harmony_to_lilypond(song, layout, channel)
     end
     previous = nil
     if start < finish then
-      if transposition then chord = chord:transpose(transposition) end
+      if transposition then
+        chord = chord:transpose(transposition)
+        local key = keys:at(time)
+        local respelling = key and is_respelled[key]
+        if respelling then chord = chord:transpose(respelling) end
+      end
       previous = {start = start, stop = math.min(stop, finish),
                   text = chord:symbol() or chord.root:class_name() .. '?'}
     end
