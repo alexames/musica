@@ -30,8 +30,53 @@ local PitchIntervalArgs = llx.Schema{
   }
 }
 
+-- How far each quality is from the major or perfect interval, by the letter in
+-- the short name of an interval.
+local PERFECT_LETTERS = {[-2]='dd', [-1]='d', [0]='P', [1]='A', [2]='AA'}
+local IMPERFECT_LETTERS =
+  {[-3]='dd', [-2]='d', [-1]='m', [0]='M', [1]='A', [2]='AA'}
+
+--- Reads the name of an interval such as "P5", "m3", "A4", "M9" or "-m2".
+-- The letters are P for perfect, M for major, m for minor, A for augmented and
+-- d for diminished. A minus sign makes the interval go down.
+-- @tparam string text
+-- @treturn PitchInterval
+function parse_interval(text)
+  local sign, letters, number = text:match('^(%-?)([PMmAd]+)(%d+)$')
+  number = tonumber(number)
+  if number and number >= 1 then
+    -- An integer, where Lua has them.
+    number = tointeger(number) - 1
+    local names = PitchInterval.perfect_intervals:contains(number % 7)
+      and PERFECT_LETTERS or IMPERFECT_LETTERS
+    for accidentals, name in pairs(names) do
+      if name == letters then
+        local interval = PitchInterval{number=number, accidentals=accidentals}
+        return sign == '-' and interval * -1 or interval
+      end
+    end
+  end
+  error('Cannot read the interval "' .. text .. '"', 2)
+end
+
+--- The distance between two pitches, in letters and in semitones.
+-- @type PitchInterval
 PitchInterval = llx.class 'PitchInterval' {
+  --- Constructor.
+  -- @function PitchInterval:__init
+  -- @tparam PitchInterval self
+  -- @tparam table|string args A name such as "m3", as for parse_interval, or:
+  -- @tparam number args.number Letters between the pitches: 0 is a unison
+  -- @tparam[opt] IntervalQuality args.quality
+  -- @tparam[opt] number args.semitone_interval Semitones between the pitches
+  -- @tparam[opt=0] number args.accidentals Semitones more than the major or
+  -- perfect interval has
   __init = function(self, args)
+    if type(args) == 'string' then
+      local interval = parse_interval(args)
+      self.number, self.accidentals = interval.number, interval.accidentals
+      return
+    end
     local number = args.number
     local quality = args.quality
     local semitone_interval = args.semitone_interval
@@ -55,6 +100,43 @@ PitchInterval = llx.class 'PitchInterval' {
   is_enharmonic = function(self, other)
     check_arguments{self=PitchInterval, other=PitchInterval}
     return tointeger(self) == tointeger(other)
+  end,
+
+  --- Whether the interval goes down.
+  is_descending = function(self)
+    if self.number ~= 0 then return self.number < 0 end
+    return self.accidentals < 0
+  end,
+
+  --- The short name of the interval, such as "P5", "m3" or "-M2".
+  -- parse_interval reads it.
+  -- @treturn string|nil nil when it is more than doubly augmented or diminished
+  name = function(self)
+    if self:is_descending() then
+      local name = (self * -1):name()
+      return name and '-' .. name
+    end
+    local names = self:is_perfect() and PERFECT_LETTERS or IMPERFECT_LETTERS
+    local letters = names[self.accidentals]
+    return letters and compat.format('%s%d', letters, self.number + 1)
+  end,
+
+  --- The interval without the octaves that it can do without: a ninth becomes
+  -- a second, and an octave stays an octave.
+  -- @treturn PitchInterval
+  simple = function(self)
+    if self:is_descending() then return (self * -1):simple() * -1 end
+    local octaves = compat.floordiv(self.number, 7)
+    if self.number > 0 and self.number % 7 == 0 then octaves = octaves - 1 end
+    return self - PitchInterval.octave * octaves
+  end,
+
+  --- What is left to an octave above the simple interval: a third becomes a
+  -- sixth, and major becomes minor.
+  -- @treturn PitchInterval
+  inversion = function(self)
+    if self:is_descending() then return (self * -1):inversion() * -1 end
+    return PitchInterval.octave - self:simple()
   end,
 
   _number_to_semitones = function(self)
@@ -279,5 +361,28 @@ PitchInterval.diminished_octave = PitchInterval{
   number=7, quality=IQ.diminished}
 PitchInterval.octave = PitchInterval{
   number=7, quality=IQ.perfect}
+PitchInterval.augmented_octave = PitchInterval{
+  number=7, quality=IQ.augmented}
+
+PitchInterval.minor_ninth = PitchInterval{
+  number=8, quality=IQ.minor}
+PitchInterval.major_ninth = PitchInterval{
+  number=8, quality=IQ.major}
+PitchInterval.augmented_ninth = PitchInterval{
+  number=8, quality=IQ.augmented}
+PitchInterval.minor_tenth = PitchInterval{
+  number=9, quality=IQ.minor}
+PitchInterval.major_tenth = PitchInterval{
+  number=9, quality=IQ.major}
+PitchInterval.perfect_eleventh = PitchInterval{
+  number=10, quality=IQ.perfect}
+PitchInterval.augmented_eleventh = PitchInterval{
+  number=10, quality=IQ.augmented}
+PitchInterval.perfect_twelfth = PitchInterval{
+  number=11, quality=IQ.perfect}
+PitchInterval.minor_thirteenth = PitchInterval{
+  number=12, quality=IQ.minor}
+PitchInterval.major_thirteenth = PitchInterval{
+  number=12, quality=IQ.major}
 
 return _M
