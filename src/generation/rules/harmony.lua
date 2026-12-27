@@ -17,6 +17,7 @@ local tointeger = llx.tointeger
 
 local Rule = rule_module.Rule
 local TOLERANCE = rule_module.TOLERANCE
+local TOTAL_TOLERANCE = rule_module.TOTAL_TOLERANCE
 local sum_tolerance = rule_module.sum_tolerance
 local whole_semitones = rule_module.whole_semitones
 
@@ -201,7 +202,7 @@ CounterpointRule = class 'CounterpointRule' : extends(Rule) {
     end
     local finish = 0
     for _, note in ipairs(self.against.notes) do
-      if math.abs(note.time - finish) > sum_tolerance(1) then
+      if math.abs(note.time - finish) > TOTAL_TOLERANCE then
         error('CounterpointRule: the other melody must have one note at a time'
           .. ' and no rests', 2)
       end
@@ -235,10 +236,10 @@ CounterpointRule = class 'CounterpointRule' : extends(Rule) {
         return false, compat.format(
           'Note %d does not last as long as the other', i)
       end
-      if math.abs(note.time - time) > sum_tolerance(i - 1) then
+      if math.abs(note.time - time) > TOTAL_TOLERANCE then
         return false, compat.format('Note %d does not start with the other', i)
       end
-      time = time + others[i].duration
+      time = note.time + note.duration
       local number, other = tointeger(note.pitch), tointeger(others[i].pitch)
       if not self:_accepts(number, other) then
         return false, compat.format('Note %d (%s) does not go with %s',

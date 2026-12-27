@@ -16,7 +16,7 @@ local tointeger = llx.tointeger
 
 local Rule = rule_module.Rule
 local TOLERANCE = rule_module.TOLERANCE
-local sum_tolerance = rule_module.sum_tolerance
+local TOTAL_TOLERANCE = rule_module.TOTAL_TOLERANCE
 local whole_semitones = rule_module.whole_semitones
 
 --- Check a whole number from 1.
@@ -322,10 +322,10 @@ RhythmRule = class 'RhythmRule' : extends(Rule) {
     end
     local time = 0
     for i, note in ipairs(figure.notes) do
-      if math.abs(note.time - time) > sum_tolerance(i - 1) then
+      if math.abs(note.time - time) > TOTAL_TOLERANCE then
         return false, compat.format('Note %d does not follow the last', i)
       end
-      time = time + durations[i]
+      time = note.time + note.duration
       if math.abs(note.duration - durations[i]) > TOLERANCE then
         return false, compat.format('Note %d duration %.3f != %.3f',
           i, note.duration, durations[i])
