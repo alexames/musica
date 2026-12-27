@@ -39,6 +39,8 @@ local styles = tostringf_module.styles
 --
 -- `pickup` is the length in beats of a short first measure, if there is one. It
 -- must be a length that a time signature can have, at most a whole measure.
+-- `harmony` is a Progression, or a Timeline of chords, whose symbols sheet
+-- music shows above the staves.
 Song = class 'Song' {
   __init = function(self, args)
     self.channels = args and args.channels or llx.List{}
@@ -55,6 +57,7 @@ Song = class 'Song' {
     self.meter = args and args.meter or nil
     self.key = args and args.key or nil
     self.pickup = args and args.pickup or nil
+    self.harmony = args and args.harmony or nil
     if args and args.midi_file then
       midi_conversion.add_midi_file_to_song(self, args.midi_file)
     end

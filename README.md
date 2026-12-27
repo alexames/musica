@@ -60,6 +60,37 @@ local midi_file = song:__tomidifile()          -- midi_file:write('song.mid')
 local sheet_music = song:tolilypond().Conductor
 ```
 
+Chord progressions are written as numerals or chord symbols. Voice leading
+moves each voice as little as it can, and avoids parallel fifths and octaves.
+Sheet music shows the chord symbols, articulations and dynamics, and the pitches
+that a transposing instrument reads:
+
+```lua
+local musica = require 'musica'
+local midi = require 'lua-midi'
+
+local Pitch, Articulation = musica.Pitch, musica.Articulation
+local key = musica.Scale{tonic=Pitch.c4, mode=musica.Mode.major}
+local chords = musica.Progression{scale=key, numerals='I vi ii7 V7'}
+
+local song = musica.Song{title='Study', key=key, harmony=chords}
+local piano = song:make_channel(midi.instrument.acoustic_grand, {clef='grand'})
+piano.figure_instances:insert(
+  musica.FigureInstance(0, chords:lead_voices():to_figure()))
+piano.figure_instances:insert(musica.FigureInstance(0, chords:bass_line()))
+
+-- A clarinet in B flat sounds two semitones below what it reads.
+local clarinet = song:make_channel(midi.instrument.clarinet, {transposition=-2})
+local melody = musica.Figure{melody={
+  {pitch=Pitch.e5, duration=1, articulation=Articulation.staccato,
+   volume=musica.dynamics.mf},
+  {duration=1},                                -- a rest
+  {pitch=Pitch.g5, duration=2},
+}}
+clarinet.figure_instances:insert(musica.FigureInstance(0, melody))
+local parts = song:tolilypond()                -- Conductor, and each part
+```
+
 Figures have transformations that return variations and leave the original as
 it is. Those that make random choices take a seed, which gives the same result on
 every version of Lua:

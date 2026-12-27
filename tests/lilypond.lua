@@ -552,6 +552,91 @@ describe('Song:tolilypond', function()
   end)
 end)
 
+describe('Sheet music for players', function()
+  local musica = require 'musica'
+  local midi = require 'lua-midi'
+  local Pitch = musica.Pitch
+  local Articulation = musica.Articulation
+
+  local function engrave(melody, channel_args, song_args)
+    local song = musica.Song(song_args)
+    song:make_channel(midi.instrument.violin, channel_args).figure_instances
+      :insert(musica.FigureInstance(0, musica.Figure{melody=melody}))
+    return song:tolilypond().Conductor
+  end
+
+  local function has(text, part)
+    if not text:find(part, 1, true) then
+      error('no ' .. part .. ' in:\n' .. text)
+    end
+  end
+
+  it('should write articulations, and dynamics where they change', function()
+    local mf, f = musica.dynamics.mf, musica.dynamics.f
+    has(engrave{
+      {pitch=Pitch.c5, duration=1, volume=mf,
+       articulation=Articulation.staccato},
+      {pitch=Pitch.d5, duration=1, volume=mf},
+      {pitch=Pitch.e5, duration=5, volume=f,
+       articulation=Articulation.accent}},
+      "c''4-.\\mf d''4 e''2->\\f~ |\n  e''2. r4")
+  end)
+
+  it('should write what a transposing instrument reads', function()
+    local text = engrave({{pitch=Pitch.c5, duration=2},
+                          {pitch=63, duration=2}},
+      {transposition=-2},
+      {key=musica.Scale{tonic=Pitch.bflat4, mode=musica.Mode.major}})
+    has(text, '\\key c \\major')
+    has(text, '\\transposition bes')
+    has(text, "d''2 f'2")
+  end)
+
+  it('should write drums on a drum staff', function()
+    local text = engrave({{pitch=midi.percussion.bass_drum_1, duration=1},
+                          {pitch=38, duration=3}}, {percussion=true})
+    has(text, '\\new DrumStaff')
+    has(text, '\\drummode {')
+    has(text, 'bd4 sna2.')
+    expect(text:find('\\clef', 1, true)).to.be_nil()
+    -- One without a name is not left out.
+    has(engrave({{pitch=100, duration=4}}, {percussion=true}), 'cb1')
+  end)
+
+  it('should write a grand staff', function()
+    local text = engrave({{pitch=Pitch.c5, duration=2},
+                          {pitch=Pitch.c3, duration=2}}, {clef='grand'})
+    has(text, '\\new PianoStaff')
+    has(text, "c''2 r2")
+    has(text, 'r2 c2')
+  end)
+
+  it('should choose the bass clef for low notes', function()
+    has(engrave{{pitch=Pitch.c3, duration=4}}, '\\clef bass')
+    has(engrave{{pitch=Pitch.c5, duration=4}}, '\\clef treble')
+    has(engrave({{pitch=Pitch.c3, duration=4}}, {clef='treble_8'}),
+        '\\clef "treble_8"')
+  end)
+
+  it('should write a pickup', function()
+    has(engrave({{pitch=Pitch.g4, duration=1}, {pitch=Pitch.c5, duration=3}},
+      nil, {pickup=1, meter=musica.waltz_time}), "g'4 |\n  c''2.")
+  end)
+
+  it('should write chord symbols', function()
+    has(engrave({{pitch=Pitch.c5, duration=8}}, nil,
+      {harmony=musica.Progression{chords='C G7/B'}}), '"C"4*4/1 "G7/B"4*4/1')
+    has(engrave({{pitch=Pitch.c5, duration=4}}, nil,
+      {harmony=musica.Timeline{{2, musica.Chord('Am')}}}),
+      '\\skip 4*2/1 "Am"4*2/1')
+  end)
+
+  it('should leave room for long names', function()
+    has(engrave({{pitch=Pitch.c5, duration=4}},
+      {part_name='Clarinet in B flat'}), 'indent = 40\\mm')
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end
