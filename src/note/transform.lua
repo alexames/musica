@@ -830,7 +830,7 @@ local function step_note(note, scale, random)
   return {note:with{pitch = pitch_at(scale, index + degrees, 0, note.pitch)}}
 end
 
---- The small changes that `vary` chooses from.
+-- The small changes that `vary` chooses from.
 local CHANGES = {
   -- To the note above or below.
   step = step_note,
