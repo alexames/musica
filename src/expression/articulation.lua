@@ -2,6 +2,8 @@
 
 local llx = require 'llx'
 
+local require = require
+
 local _ENV, _M = llx.environment.create_module_environment()
 
 local enum_module = require 'llx.enum'
@@ -66,17 +68,23 @@ function get_volume_multiplier(articulation)
 end
 
 --- Apply articulation to a note, returning a new Note.
--- This changes how the note is written too. To keep it whole in sheet music,
--- with a mark, use `note:with{articulation=...}` instead.
+-- This changes how the note is written too, and leaves it without a mark. To
+-- keep it whole in sheet music, with a mark, use `note:with{articulation=...}`
+-- instead.
 -- @param note Note object
 -- @param articulation Articulation enum value
 -- @return Note A new Note with adjusted duration and volume
 function apply_to_note(note, articulation)
   local duration_mult = get_duration_multiplier(articulation)
   local volume_mult = get_volume_multiplier(articulation)
+  -- Loaded here, since a note has an articulation.
+  local Note = require('musica.note').Note
+  note = Note(note)
   return note:with{
     duration = note.duration * duration_mult,
     volume = math.min(1.0, note.volume * volume_mult),
+    dynamic = note.dynamic,
+    articulation = false,
   }
 end
 
@@ -85,9 +93,7 @@ end
 -- @treturn Note A note without an articulation
 function perform_note(note)
   if not note.articulation then return note end
-  local played = apply_to_note(note, note.articulation)
-  played.articulation = nil
-  return played
+  return apply_to_note(note, note.articulation)
 end
 
 --- Apply articulation to all notes in a figure, returning a new Figure.

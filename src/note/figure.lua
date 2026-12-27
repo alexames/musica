@@ -33,7 +33,8 @@ Figure = class 'Figure' {
   -- @tparam Figure self
   -- @tparam table args
   -- @tparam[opt] number args.duration Length in beats (default: until the last
-  -- note, or the last rest of a melody, ends)
+  -- note, or the last rest of a melody, ends; notes added to the figure later
+  -- do not change it)
   -- @tparam[opt] List args.notes Notes with their times
   -- @tparam[opt] List args.melody Notes that follow one another, whose times
   -- are worked out. One without a pitch is a rest.
@@ -63,11 +64,16 @@ Figure = class 'Figure' {
       end
     end
     self.duration = exact_beats(args.duration or finish)
+    -- One that nobody asked for need not agree with that of other figures.
+    self._is_measured = args.duration == nil
     self.notes = new_notes
   end,
 
   apply = function(self, transformation)
-    return Figure{duration=self.duration, notes=map(transformation, self.notes)}
+    local result =
+      Figure{duration=self.duration, notes=map(transformation, self.notes)}
+    result._is_measured = self._is_measured
+    return result
   end,
 
   --- Returns a new Figure with every note moved by an interval.
@@ -106,11 +112,18 @@ Figure = class 'Figure' {
   end,
 }
 
+--- Plays figures together.
+-- Those that were given a duration must have the same one, which the result
+-- has too. When none was given one, the result lasts as long as the longest.
+-- @tparam List figures
+-- @treturn Figure
 function merge(figures)
-  local duration = nil
+  local duration, longest = nil, nil
   local result = llx.List{}
   for _, figure in ipairs(figures) do
-    if duration == nil then
+    if figure._is_measured then
+      longest = math.max(longest or 0, figure.duration)
+    elseif duration == nil then
       duration = figure.duration
     elseif duration ~= figure.duration then
       error('Cannot merge figures with different durations: '
@@ -121,7 +134,9 @@ function merge(figures)
       result:insert(Note(note))
     end
   end
-  return Figure{duration=duration, notes=result}
+  local merged = Figure{duration=duration or longest, notes=result}
+  merged._is_measured = duration == nil
+  return merged
 end
 
 function concatenate(figures)
@@ -129,7 +144,7 @@ function concatenate(figures)
   local result = llx.List{}
   for i, figure in ipairs(figures) do
     for j, note in ipairs(figure.notes) do
-      result:insert(note:with{time=note.time + offset})
+      result:insert(Note(note):with{time=note.time + offset})
     end
     offset = exact_beats(offset + figure.duration)
   end

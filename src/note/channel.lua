@@ -6,12 +6,14 @@
 local figure = require 'musica.figure'
 local llx = require 'llx'
 local compat = require 'llx.compat'
+local note_module = require 'musica.note'
 local tostringf_module = require 'llx.tostringf'
 
 local _ENV, _M = llx.environment.create_module_environment()
 
 local class = llx.class
 local Figure = figure.Figure
+local Note = note_module.Note
 local tostringf = tostringf_module.tostringf
 local styles = tostringf_module.styles
 
@@ -25,7 +27,8 @@ FigureInstance = class 'FigureInstance' {
     return function(instance, i)
       i = i + 1
       local note = instance.figure.notes[i]
-      return note and i, note and note:with{time = note.time + instance.time}
+      return note and i,
+        note and Note(note):with{time = note.time + instance.time}
     end, self, 0
   end,
 

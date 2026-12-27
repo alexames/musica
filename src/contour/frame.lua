@@ -32,7 +32,7 @@ ContourFrame = class 'ContourFrame' {
     self.length = args.length     -- note count (default: as the rhythm has)
     self.step = args.step         -- walk step size in scale degrees (default 1)
     self.rhythm = args.rhythm     -- Rhythm or list of {time, duration}
-    self.volume = args.volume     -- number or list of numbers
+    self.volume = args.volume     -- number, Dynamic or list
     self.duration = args.duration -- figure duration override
   end,
 

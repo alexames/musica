@@ -10,6 +10,7 @@
 
 local llx = require 'llx'
 local compat = require 'llx.compat'
+local dynamics = require 'musica.dynamics'
 local figure = require 'musica.figure'
 local note = require 'musica.note'
 local pitch = require 'musica.pitch'
@@ -22,6 +23,7 @@ local _ENV, _M = llx.environment.create_module_environment()
 local Any = llx.Any
 local check_arguments = llx.check_arguments
 local class = llx.class
+local Dynamic = dynamics.Dynamic
 local Figure = figure.Figure
 local isinstance = llx.isinstance
 local Function = llx.Function
@@ -392,7 +394,7 @@ end
 -- @param args.chord The Chord to arpeggiate
 -- @param args.duration Note duration (default: 1.0)
 -- @param args.time_step Time between notes (default: same as duration)
--- @param args.volume Note volume
+-- @param args.volume Note volume, a number or a Dynamic
 -- @param args.index_pattern List or iterator, such as range(-3, 3), of chord
 -- indices; 0 is the root
 -- @param args.index_pattern_fn Function that takes the number of notes and
@@ -414,7 +416,7 @@ function arpeggiate(args)
         index_pattern_fn={type=Function},
         index_pattern={type=Union{Table,Function}},
         time_step={type=Number},
-        volume={type=Number},
+        volume={type=Union{Number,Dynamic}},
         count={type=Integer},
         figure_duration={type=Number},
         extension_interval={type=PitchInterval},

@@ -146,6 +146,67 @@ describe('Notes for sheet music', function()
       .to.be_truthy()
   end)
 
+  it('should not have a dynamic that the volume contradicts', function()
+    local p, ff = musica.dynamics.p, musica.dynamics.ff
+    local note = musica.Note{pitch=60, duration=1, dynamic=p}
+    expect(note.volume).to.be_equal_to(p.volume)
+    expect(note:with{dynamic=ff}.volume).to.be_equal_to(ff.volume)
+    expect(note:with{dynamic=false}.dynamic).to.be_nil()
+    expect(note:with{dynamic=false}.volume).to.be_equal_to(p.volume)
+  end)
+
+  it('should be compared by articulation last', function()
+    local plain = musica.Note{pitch=60, duration=1}
+    local short = plain:with{articulation=Articulation.staccato}
+    expect(plain < short and plain <= short).to.be_truthy()
+    expect(short < plain or short <= plain or short == plain).to.be_falsy()
+    expect(short:with{articulation=false} == plain).to.be_truthy()
+    expect(plain:with{articulation=Articulation.normal} == plain)
+      .to.be_truthy()
+  end)
+
+  it('should refuse other marks', function()
+    for _, args in ipairs{{articulation='staccato'}, {articulation=42},
+                          {dynamic='mf'}, {loudness=1}} do
+      expect(function()
+        musica.Note{pitch=60, duration=1}:with(args)
+      end).to.throw()
+    end
+  end)
+
+  it('should be articulated once', function()
+    local p = musica.dynamics.p
+    local note = musica.Note{pitch=60, duration=1, volume=p,
+                             articulation=Articulation.accent}
+    local applied = musica.apply_to_note(note, Articulation.staccato)
+    expect(musica.perform_note(applied).duration).to.be_equal_to(0.5)
+    expect(applied.articulation).to.be_nil()
+    expect(applied.dynamic == p).to.be_truthy()
+    local played = musica.perform_note(note)
+    expect(math.abs(played.volume - 0.48) < 1e-9).to.be_truthy()
+  end)
+
+  it('should be made from plain tables wherever they are copied', function()
+    local plain = {pitch=60, time=0, duration=1, volume=0.5}
+    local figure = musica.Figure{duration=1}
+    figure.notes:insert(plain)
+    expect(#(figure .. figure).notes).to.be_equal_to(2)
+    for _, note in musica.FigureInstance(2, figure):time_adjusted_notes() do
+      expect(note.time).to.be_equal_to(2)
+    end
+    expect(musica.apply_to_note(plain, Articulation.staccato).duration)
+      .to.be_equal_to(0.5)
+  end)
+
+  it('should have the dynamics given to what makes figures', function()
+    local p, f = musica.dynamics.p, musica.dynamics.f
+    local stamped = musica.stamper{pitches={60, 62},
+      rhythm=musica.Rhythm{1, 1}, volume={p, f}}
+    expect(stamped.notes[2].dynamic == f).to.be_truthy()
+    expect(musica.arpeggiate{chord=musica.Chord('C'), volume=p}
+      .notes[1].dynamic == p).to.be_truthy()
+  end)
+
   it('should sound as their articulation says', function()
     local note = musica.Note{pitch=60, duration=1, volume=0.5,
                              articulation=Articulation.staccato}

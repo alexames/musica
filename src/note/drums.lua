@@ -59,7 +59,8 @@ end
 -- All layers are merged into a single Figure.
 --
 -- @tparam table args Table with fields:
---   layers: list of {pitch=number, rhythm=Rhythm, volume=number} tables
+--   layers: list of {pitch=number, rhythm=Rhythm, volume=number or Dynamic}
+--           tables
 --   duration: figure duration in beats (default 4)
 -- @treturn Figure
 function drum_pattern(args)
