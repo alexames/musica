@@ -112,6 +112,44 @@ describe('Voice leading', function()
     end
   end)
 
+  it('should stay near where they began', function()
+    local numerals = ('I IV V I ii V I '):rep(20)
+    for _, keep_bass in ipairs{false, true} do
+      local progression = Progression{scale=c_major, numerals=numerals}
+        :lead_voices{first=Chord('C') / Pitch.c3, keep_bass=keep_bass}
+      for _, chord in ipairs(progression.chords) do
+        local pitches = chord:get_pitches()
+        for i, number in ipairs{48, 60, 64, 67} do
+          expect(math.abs(tointeger(pitches[i]) - number) <= 12).to.be_truthy()
+        end
+      end
+    end
+  end)
+
+  it('should have every note when there are voices enough', function()
+    local from = Chord('C') / Pitch.c3
+    for _, quality in ipairs{'', 'm', '7', 'maj7', 'm7', 'm7b5', 'dim7'} do
+      for semitones = 0, 11 do
+        local to = Chord('C' .. quality):transpose(semitones)
+        for _, keep_bass in ipairs{false, true} do
+          local led = musica.lead_voices(from, to, {keep_bass=keep_bass})
+          local heard = {}
+          for _, pitch in ipairs(led:get_pitches()) do
+            heard[tointeger(pitch) % 12] = true
+          end
+          for _, pitch in ipairs(to:get_pitches()) do
+            expect(heard[tointeger(pitch) % 12]).to.be_truthy()
+          end
+        end
+      end
+    end
+  end)
+
+  it('should keep a bass that is not in the chord', function()
+    local led = Progression{chords='C F/G C'}:lead_voices{keep_bass=true}
+    expect(symbols(led)).to.be_equal_to('C F/G C')
+  end)
+
   it('should stay in a range, or say that it cannot', function()
     local led = musica.lead_voices(Chord('C'), Chord('G'),
       {lowest=Pitch.c4, highest=Pitch.c5})
@@ -136,16 +174,27 @@ describe('Cadences', function()
     expect(cadence('Am', 'F')).to.be_nil()
   end)
 
+  it('should have a leading tone in minor', function()
+    local c_minor = Scale{tonic=Pitch.c4, mode=Mode.minor}
+    expect(musica.cadence_of(c_minor, Chord('Bdim7'), Chord('Cm')))
+      .to.be_equal_to('authentic')
+    expect(musica.cadence_of(c_minor, Chord('Bbdim'), Chord('Cm')))
+      .to.be_nil()
+  end)
+
   it('should end invented progressions', function()
     for seed = 1, 20 do
       for _, name in ipairs{'authentic', 'plagal', 'deceptive', 'half'} do
         for length = 2, 6 do
-          local progression = musica.random_progression{
-            scale=c_major, seed=seed, length=length, cadence=name}
-          local chords = progression.chords
-          expect(#chords).to.be_equal_to(length)
-          expect(musica.cadence_of(c_major, chords[length - 1],
-            chords[length])).to.be_equal_to(name)
+          for _, mode in ipairs{Mode.major, Mode.minor} do
+            local scale = Scale{tonic=Pitch.c4, mode=mode}
+            local progression = musica.random_progression{scale=scale,
+              seed=seed, length=length, cadence=name, size=3 + seed % 2}
+            local chords = progression.chords
+            expect(#chords).to.be_equal_to(length)
+            expect(musica.cadence_of(scale, chords[length - 1],
+              chords[length])).to.be_equal_to(name)
+          end
         end
       end
     end

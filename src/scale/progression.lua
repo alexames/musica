@@ -13,6 +13,7 @@ local harmony = require 'musica.harmony'
 local note_module = require 'musica.note'
 local pitch_interval = require 'musica.pitch_interval'
 local pitch_module = require 'musica.pitch'
+local quality_module = require 'musica.quality'
 local util = require 'musica.util'
 
 local _ENV, _M = llx.environment.create_module_environment()
@@ -28,6 +29,7 @@ local Note = note_module.Note
 local numeral_of_chord = harmony.numeral_of_chord
 local Pitch = pitch_module.Pitch
 local PitchInterval = pitch_interval.PitchInterval
+local Quality = quality_module.Quality
 local random_source = util.random_source
 local tointeger = llx.tointeger
 
@@ -40,9 +42,14 @@ local tointeger = llx.tointeger
 local MISSING_NOTE = 12
 local MISSING_FIFTH = 3
 local MISSING_ROOT = 6
--- What two voices cost that move in fifths or octaves, and one that leaps.
+-- What two voices cost that move in fifths or octaves.
 local PARALLEL = 10
+-- How far a voice looks for a note at first.
 local LONGEST_STEP = 7
+-- How far a voice may be from where it began for nothing, and what each
+-- semitone more costs. Without it, voices drift apart in a long progression.
+local FREE_RANGE = 5
+local DRIFT = 2
 
 --- The pitches of a chord's notes, in every octave, near a number.
 local function tones_near(chord, number, reach, low, high)
@@ -64,6 +71,26 @@ local function tones_near(chord, number, reach, low, high)
   return tones
 end
 
+--- The bass of a chord in every octave, near a number.
+local function basses_near(chord, number, reach, low, high)
+  -- Which note of the chord it is, or 0 for another bass, as in F/G.
+  local tone = 0
+  for i, interval in ipairs(chord.quality.pitch_intervals) do
+    if (tointeger(chord.root + interval) - tointeger(chord.bass)) % 12 == 0 then
+      tone = i
+    end
+  end
+  local tones = {}
+  for candidate = math.max(number - reach, low),
+      math.min(number + reach, high) do
+    if (candidate - tointeger(chord.bass)) % 12 == 0 then
+      table.insert(tones,
+        {number = candidate, tone = tone, pitch = chord.bass})
+    end
+  end
+  return tones
+end
+
 --- What is missing from a chord, as a cost.
 local function cost_of_missing(chord, count_of_tone)
   local cost = 0
@@ -77,9 +104,9 @@ local function cost_of_missing(chord, count_of_tone)
 end
 
 --- Moves the notes of one chord to those of another with little movement.
--- Each voice goes to a near note of the chord, no voices cross, parallel
--- fifths and octaves are avoided, and every note of the chord is there when
--- there are voices enough.
+-- Each voice goes to a near note of the chord, no voices cross, and every note
+-- of the chord is there when there are voices enough. Parallel fifths and
+-- octaves are avoided where another way is not much further.
 -- @tparam Chord from A chord as it is played
 -- @tparam Chord to The chord to go to, in any octave
 -- @tparam[opt] table options
@@ -87,6 +114,8 @@ end
 -- have the bass of `to`, as it is in a chord symbol
 -- @tparam[opt] Pitch options.lowest The lowest pitch allowed
 -- @tparam[opt] Pitch options.highest The highest pitch allowed
+-- @tparam[opt] Chord options.home A chord with as many voices, which the voices
+-- stay near (default: `from`)
 -- @treturn Chord `to` with another voicing
 -- @usage
 -- lead_voices(Chord('C'), Chord('F'))  -- C F A
@@ -94,15 +123,33 @@ function lead_voices(from, to, options)
   options = options or {}
   local low = options.lowest and tointeger(options.lowest) or 0
   local high = options.highest and tointeger(options.highest) or 127
-  local voices = {}
-  for i, pitch in ipairs(from:get_pitches()) do voices[i] = tointeger(pitch) end
-  table.sort(voices)
-  local bass_class = tointeger(to.bass) % 12
+  local function numbers_of(chord)
+    local numbers = {}
+    for i, pitch in ipairs(chord:get_pitches()) do
+      numbers[i] = tointeger(pitch)
+    end
+    table.sort(numbers)
+    return numbers
+  end
+  local voices = numbers_of(from)
+  local home = options.home and numbers_of(options.home) or voices
+  if #home ~= #voices then
+    error('lead_voices: the home chord must have as many voices', 2)
+  end
+  local tone_count = #to.quality.pitch_intervals
+  local must_be_complete
 
   local best, best_cost
   local chosen, count_of_tone = {}, {}
   local function choose(voice, cost)
     if best_cost and cost >= best_cost then return end
+    if must_be_complete then
+      local missing = 0
+      for i = 1, tone_count do
+        if not count_of_tone[i] then missing = missing + 1 end
+      end
+      if missing > #voices - voice + 1 then return end
+    end
     if voice > #voices then
       cost = cost + cost_of_missing(to, count_of_tone)
       if not best_cost or cost < best_cost then
@@ -113,11 +160,10 @@ function lead_voices(from, to, options)
     end
     for _, tone in ipairs(chosen.options[voice]) do
       local previous = chosen[voice - 1]
-      if (not previous or tone.number > previous.number)
-          and (voice > 1 or not options.keep_bass
-               or tone.number % 12 == bass_class) then
+      if not previous or tone.number > previous.number then
         local movement = tone.number - voices[voice]
-        local extra = math.abs(movement)
+        local extra = math.abs(movement) + DRIFT
+          * math.max(math.abs(tone.number - home[voice]) - FREE_RANGE, 0)
         for other = 1, voice - 1 do
           local before = (voices[voice] - voices[other]) % 12
           local after = (tone.number - chosen[other].number) % 12
@@ -135,14 +181,21 @@ function lead_voices(from, to, options)
       end
     end
   end
-  -- Further only when no voicing is near.
-  for _, reach in ipairs{LONGEST_STEP, 12, 24, 127} do
-    chosen.options = {}
-    for i, number in ipairs(voices) do
-      chosen.options[i] = tones_near(to, number, reach, low, high)
+  -- Without some notes only when they cannot all be there, and further only
+  -- when no voicing is near.
+  for _, complete in ipairs{true, false} do
+    must_be_complete = complete
+    for _, reach in ipairs{LONGEST_STEP, 12, 24, 127} do
+      if not best then
+        chosen.options = {}
+        for i, number in ipairs(voices) do
+          local near = i == 1 and options.keep_bass and basses_near
+            or tones_near
+          chosen.options[i] = near(to, number, reach, low, high)
+        end
+        choose(1, 0)
+      end
     end
-    choose(1, 0)
-    if best then break end
   end
   if not best then
     error('lead_voices: the chord does not fit between the lowest and highest'
@@ -304,14 +357,17 @@ Progression = class 'Progression' {
   -- @tparam Progression self
   -- @tparam[opt] table options As for lead_voices, and:
   -- @tparam[opt] Chord options.first The first chord as it is played, which
-  -- sets the number of voices (default: the first chord as it is)
+  -- sets the number of voices and where they stay (default: the first chord as
+  -- it is)
   -- @treturn Progression
   lead_voices = function(self, options)
     options = options or {}
     local chords = List{}
     for i, chord in ipairs(self.chords) do
       chords[i] = i == 1 and (options.first or chord)
-        or lead_voices(chords[i - 1], chord, options)
+        or lead_voices(chords[i - 1], chord, {
+          keep_bass = options.keep_bass, lowest = options.lowest,
+          highest = options.highest, home = options.home or chords[1]})
     end
     return self:_with_chords(chords, self.scale)
   end,
@@ -429,7 +485,10 @@ function cadence_of(scale, first, second)
   for _, interval in ipairs(first.quality.pitch_intervals) do
     if interval == PitchInterval.major_third then is_dominant = from == 4 end
   end
-  if is_dominant and to == 0 or from == 6 and to == 0
+  -- The leading tone, which natural minor does not have, is a semitone below.
+  local is_leading =
+    (tointeger(scale.tonic) - tointeger(first.root)) % 12 == 1
+  if is_dominant and to == 0 or is_leading and to == 0
       and first.quality[3] == PitchInterval.diminished_fifth then
     return 'authentic'
   end
@@ -452,6 +511,8 @@ local NEXT_DEGREES = {
 }
 
 --- Makes up a progression that starts on the tonic and ends with a cadence.
+-- One of two chords is the cadence alone. The dominant of a cadence is major,
+-- also in a minor scale.
 -- @tparam table args
 -- @tparam Scale args.scale A scale of seven notes
 -- @tparam[opt=4] number args.length Number of chords, at least 2
@@ -511,7 +572,14 @@ function random_progression(args)
 
   local chords = List{}
   for i, degree in ipairs(degrees) do
-    chords[i] = harmony.diatonic_chord(scale, degree, args.size)
+    local chord = harmony.diatonic_chord(scale, degree, args.size)
+    if degree == 4 and i >= length - 1
+        and chord.quality.pitch_intervals[2] ~= PitchInterval.major_third then
+      chord = Chord{root = chord.root, quality =
+        #chord.quality.pitch_intervals > 3 and Quality.dominant_seventh
+        or Quality.major}
+    end
+    chords[i] = chord
   end
   return Progression{chords = chords, scale = scale,
                      durations = args.durations}
