@@ -123,6 +123,10 @@ describe('Beats of a measure', function()
     expect(tostring(ts.waltz_time:shortened(1))).to.be_equal_to('1/4')
     expect(tostring(ts.waltz_time:shortened(0.5))).to.be_equal_to('1/8')
     expect(function() ts.waltz_time:shortened(1 / 3) end).to.throw()
+    expect(function() ts.waltz_time:shortened(7) end).to.throw()
+    expect(function() ts.waltz_time:shortened(0) end).to.throw()
+    local short = ts.TimeSignature{numerator=4, denominator=256}
+    expect(tostring(short:shortened(1 / 32))).to.be_equal_to('2/256')
   end)
 end)
 

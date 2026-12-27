@@ -15,7 +15,8 @@ local exact_beats = beat.exact_beats
 local List = llx.List
 
 --- Rhythm class representing a sequence of note durations.
--- A negative duration is a rest: Rhythm{1, -0.5, 0.5}.
+-- A negative duration is a rest: Rhythm{1, -0.5, 0.5}. One of 0 takes no time,
+-- and nothing is played for it.
 -- @type Rhythm
 Rhythm = class 'Rhythm' {
   --- Constructor.
@@ -96,6 +97,9 @@ Rhythm = class 'Rhythm' {
   -- @tparam number n How many durations to move from the start to the end
   -- @treturn Rhythm
   rotate = function(self, n)
+    if n % 1 ~= 0 then
+      error('Rhythm:rotate: a whole number is needed', 2)
+    end
     local new_durations = List{}
     local count = #self.durations
     for i = 1, count do
@@ -158,10 +162,13 @@ end
 
 --- Fit a number of equal notes into a time: tuplet(3, 2) is a triplet of
 -- quarter notes.
--- @tparam number count
--- @tparam number beats
+-- @tparam number count A whole number, at least 1
+-- @tparam number beats Above 0
 -- @treturn Rhythm
 function tuplet(count, beats)
+  if count < 1 or count % 1 ~= 0 or not (beats > 0) then
+    error('tuplet: a whole number of notes and a time above 0 are needed', 2)
+  end
   local durations = List{}
   for i = 1, count do durations[i] = exact_beats(beats / count) end
   return Rhythm{durations=durations}
@@ -169,7 +176,7 @@ end
 
 --- Spread some notes over steps as evenly as whole steps allow.
 -- Many traditional rhythms are of this kind: 3 in 8 is the tresillo, and 5 in 8
--- the cinquillo. Each note lasts until the next.
+-- rotated by 2 steps the cinquillo. Each note lasts until the next.
 -- @tparam number hits Number of notes
 -- @tparam number steps Number of steps
 -- @tparam[opt=0.25] number step_duration Length of a step in beats
@@ -183,6 +190,9 @@ function euclidean_rhythm(hits, steps, step_duration, rotation)
       or hits % 1 ~= 0 or steps % 1 ~= 0 or rotation % 1 ~= 0 then
     error('euclidean_rhythm: hits and steps must be whole numbers, with at'
       .. ' most as many hits as steps', 2)
+  end
+  if not (step_duration > 0) then
+    error('euclidean_rhythm: a step must last more than 0 beats', 2)
   end
   local durations = List{}
   local length, is_rest = 0, true

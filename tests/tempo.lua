@@ -107,6 +107,7 @@ describe('Tempo numbers', function()
   it('should be above 0', function()
     expect(function() Tempo(0) end).to.throw()
     expect(function() Tempo{bpm=-3} end).to.throw()
+    expect(function() Tempo(math.huge) end).to.throw()
   end)
 
   it('should give seconds, and whole microseconds to the nearest', function()

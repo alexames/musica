@@ -55,13 +55,17 @@ TimeSignature = class 'TimeSignature' {
   -- It counts the same note value when it can, and otherwise a shorter one.
   -- @function TimeSignature:shortened
   -- @tparam TimeSignature self
-  -- @tparam number beats Length in quarter notes
+  -- @tparam number beats Length in quarter notes, no more than the measure has
   -- @treturn TimeSignature
   shortened = function(self, beats)
     local denominator = self.denominator
-    while denominator <= 128 do
+    if not (beats > 0 and beats <= self:duration()) then
+      error('TimeSignature:shortened: the length must be above 0 and at most'
+        .. ' that of the measure', 2)
+    end
+    while denominator <= math.max(self.denominator, 128) do
       local count = beats * denominator / 4
-      if count > 0 and count % 1 == 0 then
+      if count % 1 == 0 then
         return TimeSignature{numerator = math.floor(count),
                              denominator = denominator}
       end

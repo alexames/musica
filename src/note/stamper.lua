@@ -100,7 +100,7 @@ end
 --   mode: "sequential" (one pitch per slot, default),
 --         "simultaneous" (all pitches at each slot),
 --         "cycle" (cycle through pitches across slots)
---   duration: figure duration (default: end of last note)
+--   duration: figure duration (default: end of the rhythm)
 -- @treturn Figure
 function stamper(args)
   local pitches = args.pitches
@@ -109,7 +109,8 @@ function stamper(args)
   local mode = args.mode or 'sequential'
   local time_pairs, computed_duration = parse_rhythm(args.rhythm)
   local fig_duration = args.duration or computed_duration
-  if #pitches == 0 and #time_pairs > 0 then
+  if #pitches == 0 and #time_pairs > 0
+      and (mode == 'sequential' or mode == 'cycle') then
     error('stamper: at least one pitch is needed', 2)
   end
 
@@ -160,7 +161,7 @@ end
 --   volume: number or list of numbers (0.0-1.0), default 1.0
 --   note_duration: overrides durations from rhythm, as in stamper()
 --   mode: "sequential" (default), "simultaneous", "cycle"
---   duration: figure duration (default: end of last note)
+--   duration: figure duration (default: end of the rhythm)
 -- @treturn Figure
 function scale_stamper(args)
   local scale = args.scale

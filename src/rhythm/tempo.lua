@@ -56,7 +56,8 @@ Tempo = class 'Tempo' {
     else
       error('Tempo requires either bpm or marking', 2)
     end
-    if type(self.bpm) ~= 'number' or not (self.bpm > 0) then
+    if type(self.bpm) ~= 'number' or not (self.bpm > 0)
+        or self.bpm == math.huge then
       error('Tempo: the beats per minute must be a number above 0', 2)
     end
   end,
