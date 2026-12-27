@@ -60,6 +60,30 @@ local midi_file = song:__tomidifile()          -- midi_file:write('song.mid')
 local sheet_music = song:tolilypond().Conductor
 ```
 
+Figures have transformations that return variations and leave the original as
+it is. Those that make random choices take a seed, which gives the same result on
+every version of Lua:
+
+```lua
+local musica = require 'musica'
+
+local Pitch = musica.Pitch
+local key = musica.Scale{tonic=Pitch.c4, mode=musica.Mode.major}
+local theme = musica.Figure{melody={
+  {pitch=Pitch.c4, duration=1}, {pitch=Pitch.e4, duration=1},
+  {pitch=Pitch.g4, duration=2},
+}}
+
+local sequence = theme:sequence_in_scale(key, 3, -1)   -- 3 more, each lower
+local answer = theme:invert_in_scale(key):retrograde()
+local minor = theme:change_scale(key, key:parallel(musica.Mode.minor))
+local filled = theme:add_passing_tones(key)
+local varied = theme:vary(key, {seed=7, amount=0.5})
+local whole = theme .. varied .. answer
+```
+
+`musica.modules.transform` lists them all.
+
 A generator writes melodies that keep to rules, which Z3 solves:
 
 ```lua

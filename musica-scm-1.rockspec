@@ -82,6 +82,7 @@ build = {
       ["musica.figure"] = "src/note/figure.lua",
       ["musica.note"] = "src/note/note.lua",
       ["musica.stamper"] = "src/note/stamper.lua",
+      ["musica.transform"] = "src/note/transform.lua",
 
       -- Expression
       ["musica.articulation"] = "src/expression/articulation.lua",

@@ -33,8 +33,8 @@ describe('README', function()
         ran = ran + 1
       end
     end
-    expect(ran >= 2).to.be_truthy()
-    expect(ran + skipped).to.be_equal_to(3)
+    expect(ran >= 3).to.be_truthy()
+    expect(ran + skipped).to.be_equal_to(4)
   end)
 end)
 

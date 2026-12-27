@@ -49,6 +49,7 @@ local SUBMODULES = {
   'tempo',
   'time_signature',
   'timeline',
+  'transform',
   'util',
 }
 

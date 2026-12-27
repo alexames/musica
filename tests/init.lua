@@ -22,6 +22,7 @@ require 'musica.tests.song'
 require 'musica.tests.tempo'
 require 'musica.tests.time_signature'
 require 'musica.tests.timeline'
+require 'musica.tests.transform'
 require 'musica.tests.util'
 
 local compat = require 'llx.compat'
