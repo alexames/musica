@@ -11,6 +11,7 @@ local compat = require 'llx.compat'
 local _ENV, _M = llx.environment.create_module_environment()
 
 local class = llx.class
+local tointeger = llx.tointeger
 
 --- How far a duration or volume may be from what a rule asks for. Z3 works in
 -- whole units, a thousandth by default, so it cannot meet 1/3 exactly. This is
@@ -20,6 +21,25 @@ TOLERANCE = 0.0005001
 --- How far a sum of durations may be from what a rule asks for: three notes of
 -- 0.333 make up a beat.
 TOTAL_TOLERANCE = 0.0010001
+
+--- How far the sum of so many durations may be from what a rule asks for. Each
+-- may be half a unit away, so six notes of 0.333 make up two beats.
+-- @tparam number count
+-- @treturn number At least TOTAL_TOLERANCE
+function sum_tolerance(count)
+  return math.max(TOTAL_TOLERANCE, count * TOLERANCE)
+end
+
+--- The semitones of an interval, or of a whole number of them.
+-- @param interval A PitchInterval or a number
+-- @tparam string name The rule that raises when it is neither
+-- @treturn number
+function whole_semitones(interval, name)
+  if type(interval) == 'number' and interval % 1 ~= 0 then
+    error(name .. ': semitones must be whole numbers', 3)
+  end
+  return tointeger(interval)
+end
 
 --- Abstract base class for musical rules.
 -- Rules have two primary functions:

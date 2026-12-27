@@ -17,7 +17,8 @@ local tointeger = llx.tointeger
 
 local Rule = rule_module.Rule
 local TOLERANCE = rule_module.TOLERANCE
-local TOTAL_TOLERANCE = rule_module.TOTAL_TOLERANCE
+local sum_tolerance = rule_module.sum_tolerance
+local whole_semitones = rule_module.whole_semitones
 
 --- The constraint that a pitch is one of the notes that a test accepts.
 local function pitch_among(ctx, pitch_var, accepts)
@@ -70,8 +71,8 @@ ChordToneRule = class 'ChordToneRule' : extends(Rule) {
   end,
 
   --- The stretches of time in which a note may not start off its chord.
-  -- @return A list of {from=, to=, classes=}: from the one up to the other,
-  -- and for a beat from just before it to just after
+  -- @return A list of {from=, to=, classes=}: from the one up to the other, or
+  -- just the one when they are the same
   _spans = function(self)
     local spans = List{}
     for time, chord, duration in self.progression:changes() do
@@ -81,17 +82,22 @@ ChordToneRule = class 'ChordToneRule' : extends(Rule) {
         local count = math.ceil(exact_beats(time / self.every))
         while exact_beats(count * self.every) < finish do
           local on = exact_beats(count * self.every)
-          -- Durations are rounded, so a beat may be missed by a little.
-          spans:insert({from = on - TOTAL_TOLERANCE,
-                        to = on + TOTAL_TOLERANCE, classes = classes})
+          spans:insert({from = on, to = on, classes = classes})
           count = count + 1
         end
       else
-        spans:insert({from = time - TOTAL_TOLERANCE,
-                      to = finish - TOTAL_TOLERANCE, classes = classes})
+        spans:insert({from = time, to = finish, classes = classes})
       end
     end
     return spans
+  end,
+
+  --- From where up to where a note starts within a span. The durations before
+  -- it are rounded, so it may miss a beat by a little.
+  _limits = function(self, span, index)
+    local tolerance = sum_tolerance(index - 1)
+    local is_beat = span.from == span.to
+    return span.from - tolerance, span.to + (is_beat and 1 or -1) * tolerance
   end,
 
   --- Validates that notes belong to their chords.
@@ -103,7 +109,8 @@ ChordToneRule = class 'ChordToneRule' : extends(Rule) {
     local spans = self:_spans()
     for i, note in ipairs(figure.notes) do
       for _, span in ipairs(spans) do
-        if note.time >= span.from and note.time < span.to
+        local from, to = self:_limits(span, i)
+        if note.time >= from and note.time < to
             and not span.classes[tointeger(note.pitch) % 12] then
           return false, compat.format('Note %d (%s) is not in its chord',
             i, note.pitch)
@@ -124,16 +131,17 @@ ChordToneRule = class 'ChordToneRule' : extends(Rule) {
     local start = ctx:int_val(0)
     for i, pitch_var in ipairs(ctx:get_pitch_vars()) do
       for _, span in ipairs(spans) do
+        local from, to = self:_limits(span, i)
         -- The first note starts at 0 whatever the lengths are.
-        if i > 1 or span.from <= 0 and span.to > 0 then
+        if i > 1 or from <= 0 and to > 0 then
           local in_chord = pitch_among(ctx, pitch_var,
             function(number) return span.classes[number % 12] end)
           if i == 1 then
             constraints:insert(in_chord)
           else
             local is_inside = ctx:all(List{
-              start:ge(ctx:int_val(math.ceil(span.from * precision))),
-              start:lt(ctx:int_val(math.ceil(span.to * precision))),
+              start:ge(ctx:int_val(math.ceil(from * precision))),
+              start:lt(ctx:int_val(math.ceil(to * precision))),
             })
             constraints:insert(implies(ctx, is_inside, in_chord))
           end
@@ -153,9 +161,10 @@ ChordToneRule = class 'ChordToneRule' : extends(Rule) {
 local CONSONANCES = {0, 3, 4, 7, 8, 9}
 
 --- Rule that makes the melody a counterpoint to another, note against note, as
--- in the first species. Each note starts and ends with one of the other melody,
--- makes a consonance with it, and does not move in parallel fifths or octaves
--- with it.
+-- in the first species. Each note starts and ends with one of the other melody
+-- and makes a consonance with it. When both move, a fifth is not followed by a
+-- fifth, nor a unison or octave by another, in whatever directions they go.
+-- Moving from another interval to one of these is allowed.
 -- @type CounterpointRule
 CounterpointRule = class 'CounterpointRule' : extends(Rule) {
   --- Creates a new CounterpointRule.
@@ -163,8 +172,8 @@ CounterpointRule = class 'CounterpointRule' : extends(Rule) {
   -- @tparam table args Configuration table
   -- @tparam Figure args.against The other melody, without rests. The context
   -- needs as many notes as it has.
-  -- @tparam[opt] table args.consonances Semitones, from 0 to 11, that may sound
-  -- together (default: 0, 3, 4, 7, 8, 9)
+  -- @tparam[opt] table args.consonances Intervals or numbers of semitones that
+  -- may sound together, in any octave (default: 0, 3, 4, 7, 8, 9)
   -- @tparam[opt] string args.position "above" or "below", to stay on one side
   -- of the other melody
   -- @tparam[opt=false] boolean args.allow_parallels Whether to allow parallel
@@ -187,11 +196,12 @@ CounterpointRule = class 'CounterpointRule' : extends(Rule) {
     self.allow_parallels = args.allow_parallels or false
     self.is_consonant = {}
     for _, semitones in ipairs(args.consonances or CONSONANCES) do
-      self.is_consonant[semitones % 12] = true
+      self.is_consonant[
+        whole_semitones(semitones, 'CounterpointRule') % 12] = true
     end
     local finish = 0
     for _, note in ipairs(self.against.notes) do
-      if math.abs(note.time - finish) > TOTAL_TOLERANCE then
+      if math.abs(note.time - finish) > sum_tolerance(1) then
         error('CounterpointRule: the other melody must have one note at a time'
           .. ' and no rests', 2)
       end
@@ -224,6 +234,9 @@ CounterpointRule = class 'CounterpointRule' : extends(Rule) {
         return false, compat.format(
           'Note %d does not last as long as the other', i)
       end
+      if math.abs(note.time - others[i].time) > sum_tolerance(i - 1) then
+        return false, compat.format('Note %d does not start with the other', i)
+      end
       local number, other = tointeger(note.pitch), tointeger(others[i].pitch)
       if not self:_accepts(number, other) then
         return false, compat.format('Note %d (%s) does not go with %s',
@@ -233,8 +246,9 @@ CounterpointRule = class 'CounterpointRule' : extends(Rule) {
         local last = tointeger(figure.notes[i - 1].pitch)
         local last_other = tointeger(others[i - 1].pitch)
         local interval = math.abs(number - other) % 12
-        if other ~= last_other and number - last == other - last_other
-            and (interval == 0 or interval == 7) then
+        if other ~= last_other and number ~= last
+            and (interval == 0 or interval == 7)
+            and math.abs(last - last_other) % 12 == interval then
           return false, compat.format(
             'Notes %d and %d move in parallel with the other melody', i - 1, i)
         end
@@ -259,18 +273,32 @@ CounterpointRule = class 'CounterpointRule' : extends(Rule) {
       constraints:insert(pitch_among(ctx, pitch,
         function(number) return self:_accepts(number, other) end))
       if i > 1 and not self.allow_parallels then
-        local movement = other - tointeger(others[i - 1].pitch)
-        if movement ~= 0 then
-          -- Not both the same movement and a perfect interval.
-          constraints:insert(ctx:any(List{
-            pitch:ne(pitches[i - 1] + ctx:int_val(movement)),
-            pitch_among(ctx, pitch, function(number)
-              local interval = math.abs(number - other) % 12
-              return interval ~= 0 and interval ~= 7
-            end),
-          }))
+        local last, last_other = pitches[i - 1], tointeger(others[i - 1].pitch)
+        if other ~= last_other then
+          for _, interval in ipairs{0, 7} do
+            constraints:insert(ctx:any(List{
+              pitch:eq(last),
+              pitch_among(ctx, last, function(number)
+                return math.abs(number - last_other) % 12 ~= interval
+              end),
+              pitch_among(ctx, pitch, function(number)
+                return math.abs(number - other) % 12 ~= interval
+              end),
+            }))
+          end
         end
       end
+    end
+    return ctx:all(constraints)
+  end,
+
+  --- Asks for the nearest durations to those of the other melody.
+  preference = function(self, ctx)
+    local others = self.against.notes
+    if ctx:get_num_notes() ~= #others then return nil end
+    local constraints = List{}
+    for i, variable in ipairs(ctx:get_duration_vars()) do
+      constraints[i] = variable:eq(ctx:duration_to_z3(others[i].duration))
     end
     return ctx:all(constraints)
   end,

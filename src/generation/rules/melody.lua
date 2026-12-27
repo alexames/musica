@@ -16,6 +16,17 @@ local tointeger = llx.tointeger
 
 local Rule = rule_module.Rule
 local TOLERANCE = rule_module.TOLERANCE
+local sum_tolerance = rule_module.sum_tolerance
+local whole_semitones = rule_module.whole_semitones
+
+--- Check a whole number from 1.
+local function check_count(value, name, what)
+  if type(value) ~= 'number' or value < 1 or value % 1 ~= 0 then
+    error(compat.format('%s: the %s must be a whole number from 1',
+      name, what), 3)
+  end
+  return tointeger(value)
+end
 
 local function numbers_of(figure)
   local numbers = {}
@@ -40,7 +51,8 @@ ForbiddenIntervalsRule = class 'ForbiddenIntervalsRule' : extends(Rule) {
     })
     self.intervals = List{}
     for i, interval in ipairs(args.intervals or {6, 10, 11}) do
-      self.intervals[i] = math.abs(tointeger(interval))
+      self.intervals[i] =
+        math.abs(whole_semitones(interval, 'ForbiddenIntervalsRule'))
     end
   end,
 
@@ -100,8 +112,8 @@ LeapRecoveryRule = class 'LeapRecoveryRule' : extends(Rule) {
       name = args.name or 'leap_recovery',
       enabled = args.enabled,
     })
-    self.leap = args.leap or 5
-    self.step = args.step or 2
+    self.leap = check_count(args.leap or 5, 'LeapRecoveryRule', 'leap')
+    self.step = check_count(args.step or 2, 'LeapRecoveryRule', 'step')
   end,
 
   --- Validates that leaps are followed by steps back.
@@ -164,10 +176,7 @@ MaxRepeatsRule = class 'MaxRepeatsRule' : extends(Rule) {
       name = args.name or 'max_repeats',
       enabled = args.enabled,
     })
-    self.count = args.count or 1
-    if self.count < 1 or self.count % 1 ~= 0 then
-      error('MaxRepeatsRule: the count must be a whole number from 1', 2)
-    end
+    self.count = check_count(args.count or 1, 'MaxRepeatsRule', 'count')
   end,
 
   --- Validates that no pitch sounds too often in a row.
@@ -224,6 +233,7 @@ SingleClimaxRule = class 'SingleClimaxRule' : extends(Rule) {
       enabled = args.enabled,
     })
     self.index = args.index
+      and check_count(args.index, 'SingleClimaxRule', 'index') or nil
   end,
 
   --- Validates that there is one highest note.
@@ -276,7 +286,7 @@ SingleClimaxRule = class 'SingleClimaxRule' : extends(Rule) {
   end,
 }
 
---- Rule requiring notes to have the durations of a rhythm.
+--- Rule requiring notes to have the durations of a rhythm, one after another.
 -- @type RhythmRule
 RhythmRule = class 'RhythmRule' : extends(Rule) {
   --- Creates a new RhythmRule.
@@ -310,7 +320,12 @@ RhythmRule = class 'RhythmRule' : extends(Rule) {
       return false, compat.format('Melody has %d notes, but the rhythm has %d',
         #figure.notes, #durations)
     end
+    local time = 0
     for i, note in ipairs(figure.notes) do
+      if math.abs(note.time - time) > sum_tolerance(i - 1) then
+        return false, compat.format('Note %d does not follow the last', i)
+      end
+      time = time + durations[i]
       if math.abs(note.duration - durations[i]) > TOLERANCE then
         return false, compat.format('Note %d duration %.3f != %.3f',
           i, note.duration, durations[i])
@@ -335,6 +350,17 @@ RhythmRule = class 'RhythmRule' : extends(Rule) {
     return ctx:all(constraints)
   end,
 
+  --- Asks for the nearest durations to those of the rhythm.
+  preference = function(self, ctx)
+    local durations = self.rhythm.durations
+    if ctx:get_num_notes() ~= #durations then return nil end
+    local constraints = List{}
+    for i, variable in ipairs(ctx:get_duration_vars()) do
+      constraints[i] = variable:eq(ctx:duration_to_z3(durations[i]))
+    end
+    return ctx:all(constraints)
+  end,
+
   __tostring = function(self)
     return compat.format('RhythmRule{%s}', self.rhythm)
   end,
@@ -346,14 +372,23 @@ AllowedDurationsRule = class 'AllowedDurationsRule' : extends(Rule) {
   --- Creates a new AllowedDurationsRule.
   -- @tparam AllowedDurationsRule self
   -- @tparam table args Configuration table
-  -- @tparam table args.durations Durations in beats
+  -- @tparam table args.durations Durations in beats. The precision of the
+  -- context must be able to express each.
   -- @tparam[opt='allowed_durations'] string args.name Rule name
   __init = function(self, args)
     Rule.__init(self, {
       name = args.name or 'allowed_durations',
       enabled = args.enabled,
     })
-    self.durations = List(args.durations)
+    self.durations = List(args.durations or {})
+    if #self.durations == 0 then
+      error('AllowedDurationsRule: durations are needed', 2)
+    end
+    for _, duration in ipairs(self.durations) do
+      if type(duration) ~= 'number' or not (duration > 0) then
+        error('AllowedDurationsRule: durations must be above 0', 2)
+      end
+    end
   end,
 
   --- Validates that every duration is allowed.
@@ -388,6 +423,19 @@ AllowedDurationsRule = class 'AllowedDurationsRule' : extends(Rule) {
       for j, duration in ipairs(self.durations) do
         options[j] = ctx:between(variable, duration, duration,
           ctx:get_duration_precision())
+      end
+      constraints[i] = ctx:any(options)
+    end
+    return ctx:all(constraints)
+  end,
+
+  --- Asks for the nearest duration to one of the list.
+  preference = function(self, ctx)
+    local constraints = List{}
+    for i, variable in ipairs(ctx:get_duration_vars()) do
+      local options = List{}
+      for j, duration in ipairs(self.durations) do
+        options[j] = variable:eq(ctx:duration_to_z3(duration))
       end
       constraints[i] = ctx:any(options)
     end
