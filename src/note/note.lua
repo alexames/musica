@@ -46,10 +46,18 @@ local function coerce_volume(value)
   return value
 end
 
+local FIELDS =
+  {'pitch', 'time', 'duration', 'volume', 'dynamic', 'articulation'}
+
 --- A note, with a pitch, time, duration and volume.
 -- The pitch is a Pitch, or a MIDI note number when the spelling is unknown;
 -- `llx.tointeger(note.pitch)` is the MIDI note number of either. Notes compare
 -- by how they sound, so C sharp equals D flat and equals 61.
+--
+-- Two optional fields are for sheet music as well. `dynamic` is the Dynamic
+-- that was given as the volume, and is written where it changes.
+-- `articulation` is an Articulation: it is written as a mark on a note of the
+-- full duration, and MIDI export plays the note as it says.
 Note = class 'Note' {
   --- Initializes a Note.
   __init = function(self, arg)
@@ -58,6 +66,24 @@ Note = class 'Note' {
     self.time = exact_beats(arg.time or 0)
     self.duration = exact_beats(arg.duration)
     self.volume = coerce_volume(arg.volume)
+    self.dynamic = isinstance(arg.volume, Dynamic) and arg.volume
+      or arg.dynamic
+    self.articulation = arg.articulation
+  end,
+
+  --- Returns a new Note with some fields changed and the others kept.
+  -- @tparam Note self
+  -- @tparam table changes The new value of each field to change
+  -- @treturn Note
+  -- @usage
+  -- local short = note:with{articulation=Articulation.staccato}
+  with = function(self, changes)
+    local args = {}
+    for _, field in ipairs(FIELDS) do args[field] = self[field] end
+    -- A dynamic says how loud the note was, not how loud it is now.
+    if changes.volume ~= nil then args.dynamic = nil end
+    for field, value in pairs(changes) do args[field] = value end
+    return Note(args)
   end,
 
   --- Returns a new Note whose duration ends at the given finish time.
@@ -65,8 +91,7 @@ Note = class 'Note' {
   -- @tparam number finish The desired finish time
   -- @treturn Note A new Note with adjusted duration
   with_finish = function(self, finish)
-    return Note{pitch=self.pitch, time=self.time,
-                duration=finish - self.time, volume=self.volume}
+    return self:with{duration=finish - self.time}
   end,
 
   --- Returns a new Note moved by an interval.
@@ -80,8 +105,7 @@ Note = class 'Note' {
     else
       pitch = self.pitch + tointeger(interval)
     end
-    return Note{pitch=pitch, time=self.time,
-                duration=self.duration, volume=self.volume}
+    return self:with{pitch=pitch}
   end,
 
   --- Returns the time at which the note terminates.
@@ -96,6 +120,7 @@ Note = class 'Note' {
            and self.time == other.time
            and self.duration == other.duration
            and self.volume == other.volume
+           and self.articulation == other.articulation
   end,
 
   --- Less-than comparison.
@@ -121,12 +146,16 @@ Note = class 'Note' {
   end,
 
   __tostringf = function(self, formatter)
-    formatter:table_cons 'Note' {
+    local fields = {
       {'pitch', self.pitch},
       {'time', self.time},
       {'duration', self.duration},
       {'volume', self.volume},
     }
+    if self.articulation then
+      table.insert(fields, {'articulation', self.articulation})
+    end
+    formatter:table_cons 'Note'(fields)
   end,
 
   --- Returns a string representation of the note.

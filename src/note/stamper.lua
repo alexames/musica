@@ -70,7 +70,7 @@ end
 -- Accepts:
 --   nil              -> 1.0
 --   number           -> that number
---   Dynamic instance -> Dynamic.volume
+--   Dynamic instance -> the Dynamic, which Note keeps for sheet music
 --   list             -> list[(index-1) % #list + 1], recursively resolved
 --                       (so a mixed list of numbers and Dynamics works)
 local function resolve_volume(volume, index)
@@ -79,7 +79,7 @@ local function resolve_volume(volume, index)
   elseif type(volume) == 'number' then
     return volume
   elseif isinstance(volume, Dynamic) then
-    return volume.volume
+    return volume
   elseif type(volume) == 'table' then
     if #volume == 0 then
       return 1.0
@@ -94,7 +94,7 @@ end
 -- @tparam table args Table with fields:
 --   pitches: list of Pitch values
 --   rhythm: Rhythm object or list of {time, duration} tables
---   volume: number or list of numbers (0.0-1.0), default 1.0
+--   volume: number, Dynamic or list of them (0.0-1.0), default 1.0
 --   note_duration: when set, overrides durations from rhythm (rhythm durations
 --                  become inter-onset intervals only)
 --   mode: "sequential" (one pitch per slot, default),

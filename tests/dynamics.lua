@@ -75,6 +75,16 @@ describe('DynamicTest', function()
   end)
 end)
 
+describe('Dynamics of volumes', function()
+  it('should be the nearest', function()
+    local dynamics = require 'musica.dynamics'
+    expect(dynamics.dynamic_of_volume(0.62)).to.be_equal_to(
+      dynamics.dynamics.mf)
+    expect(dynamics.dynamic_of_volume(1)).to.be_equal_to(
+      dynamics.dynamics.ffff)
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end

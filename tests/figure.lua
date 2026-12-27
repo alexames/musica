@@ -322,6 +322,20 @@ describe('FigureTest', function()
   end)
 end)
 
+describe('Figures without a duration', function()
+  local Figure = require('musica.figure').Figure
+
+  it('should last until their notes end', function()
+    local melody = Figure{melody={{pitch=60, duration=1}, {duration=2}}}
+    expect(melody.duration).to.be_equal_to(3)
+    expect(#melody.notes).to.be_equal_to(1)
+    expect((melody .. melody).notes[2].time).to.be_equal_to(3)
+    expect(Figure{notes={{pitch=60, time=1, duration=1}}}.duration)
+      .to.be_equal_to(2)
+    expect(function() Figure{melody={{pitch=60}}} end).to.throw()
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end

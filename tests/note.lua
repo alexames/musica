@@ -128,6 +128,34 @@ describe('NoteTest', function()
   end)
 end)
 
+describe('Notes for sheet music', function()
+  local musica = require 'musica'
+  local Articulation = musica.Articulation
+
+  it('should keep their marks when they are copied', function()
+    local note = musica.Note{pitch=60, duration=1,
+      volume=musica.dynamics.mf, articulation=Articulation.staccato}
+    for _, copy in ipairs{note:transpose(2), note:with{time=3},
+        musica.Note(note), note:with_finish(4),
+        (musica.Figure{duration=1, notes={note}} * 2).notes[2]} do
+      expect(copy.articulation == Articulation.staccato).to.be_truthy()
+      expect(copy.dynamic == musica.dynamics.mf).to.be_truthy()
+    end
+    expect(note:with{volume=0.1}.dynamic).to.be_nil()
+    expect(note:with{volume=musica.dynamics.p}.dynamic == musica.dynamics.p)
+      .to.be_truthy()
+  end)
+
+  it('should sound as their articulation says', function()
+    local note = musica.Note{pitch=60, duration=1, volume=0.5,
+                             articulation=Articulation.staccato}
+    local played = musica.perform_note(note)
+    expect(played.duration).to.be_equal_to(0.5)
+    expect(played.articulation).to.be_nil()
+    expect(note.duration).to.be_equal_to(1)
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end
