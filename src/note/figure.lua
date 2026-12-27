@@ -1,5 +1,8 @@
 -- Copyright 2024 Alexander Ames <Alexander.Ames@gmail.com>
 
+--- Figures: notes with a length, which can be joined, repeated and merged.
+-- @module musica.figure
+
 local beat = require 'musica.beat'
 local llx = require 'llx'
 local note = require 'musica.note'
