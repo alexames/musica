@@ -329,9 +329,9 @@ end
 -- @tparam number degree From 0
 -- @tparam[opt=3] number size Notes: 3 for a triad, 4 for a seventh. In a scale
 -- with an even number of notes, half of them are every other note.
--- @treturn Chord Its quality has a name when its notes have one. A scale without
--- seven notes cannot spell every chord in thirds, so the chord may be spelled
--- another way than the scale.
+-- @treturn Chord Its quality has a name when there is one for the notes with
+-- this root. A scale without seven notes cannot spell every chord in thirds, so
+-- its chords may be spelled another way than the scale.
 function diatonic_chord(scale, degree, size)
   size = size or 3
   local largest = compat.len(scale)
@@ -352,7 +352,9 @@ function diatonic_chord(scale, degree, size)
       similar = quality
     end
   end
-  if similar then return Chord{root = chord.root, quality = similar} end
+  if similar and compat.len(scale) ~= 7 then
+    return Chord{root = chord.root, quality = similar}
+  end
   return chord
 end
 

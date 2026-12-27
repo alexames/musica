@@ -416,6 +416,14 @@ describe('Chords of a scale', function()
     for _, chord in ipairs(musica.diatonic_chords(whole)) do
       expect(chord:symbol():sub(-3)).to.be_equal_to('aug')
     end
+    -- One of seven notes keeps its own spelling: B D F# Ab, not G#.
+    local hungarian = musica.Scale{tonic=musica.Pitch.c4,
+                                   mode=musica.Mode.hungarian_minor}
+    for _, pitch in ipairs(
+        musica.diatonic_chord(hungarian, 6, 4):get_pitches()) do
+      local degree = hungarian:to_pitch(hungarian:to_scale_index(pitch))
+      expect(degree:name()).to.be_equal_to(pitch:name())
+    end
     -- The fourth note would be the first again.
     expect(function() musica.diatonic_chord(whole, 0, 4) end).to.throw()
   end)
