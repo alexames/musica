@@ -196,6 +196,13 @@ describe('Transformations', function()
       {pitch=Pitch.g4, duration=1}, {pitch=Pitch.a4, duration=1}}}
     expect(write(figure:invert_in_scale(c_major)))
       .to.be_equal_to('F#4@0/1 E4@1/1 D4@2/1')
+    local lowered = Figure{melody={{pitch=Pitch.bflat4, duration=1},
+      {pitch=Pitch.c5, duration=1}, {pitch=Pitch.a4, duration=1}}}
+    expect(write(lowered:invert_in_scale(c_major, 70)))
+      .to.be_equal_to('Bb4@0/1 A4@1/1 C5@2/1')
+    local f_major = Scale{tonic=Pitch.f4, mode=Mode.major}
+    expect(write(lowered:invert_in_scale(f_major, 70)))
+      .to.be_equal_to('Bb4@0/1 A4@1/1 C5@2/1')
     local flat = Figure{melody={{pitch=Pitch.dflat4, duration=1},
       {pitch=Pitch.f4, duration=1}, {pitch=Pitch.aflat4, duration=1}}}
     expect(write(flat:invert(61))).to.be_equal_to(write(flat:invert()))

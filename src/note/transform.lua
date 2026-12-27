@@ -238,7 +238,11 @@ function invert_in_scale(figure, scale, axis)
   check_figure(figure, 'invert_in_scale')
   check_scale(scale, 'invert_in_scale')
   if #figure.notes == 0 then return figure:_remade(figure.duration, {}) end
-  local center, shift = locate(scale, axis or first_note(figure).pitch)
+  axis = axis or first_note(figure).pitch
+  if not isinstance(axis, Pitch) and not scale:contains(axis) then
+    axis = spelled_as(figure, axis)
+  end
+  local center, shift = locate(scale, axis)
   return map_pitches(figure, function(pitch)
     local index, offset = locate(scale, pitch)
     -- Only the degree of the axis turns around a raised axis. The others would
