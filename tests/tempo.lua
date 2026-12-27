@@ -101,6 +101,20 @@ describe('TempoTests', function()
   end)
 end)
 
+describe('Tempo numbers', function()
+  local Tempo = require('musica.tempo').Tempo
+
+  it('should be above 0', function()
+    expect(function() Tempo(0) end).to.throw()
+    expect(function() Tempo{bpm=-3} end).to.throw()
+  end)
+
+  it('should give seconds, and whole microseconds to the nearest', function()
+    expect(Tempo(120):seconds(4)).to.be_equal_to(2)
+    expect(Tempo(96.7):get_microseconds_per_beat()).to.be_equal_to(620476)
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end
