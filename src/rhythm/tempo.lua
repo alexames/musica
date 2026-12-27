@@ -56,12 +56,25 @@ Tempo = class 'Tempo' {
     else
       error('Tempo requires either bpm or marking', 2)
     end
+    if type(self.bpm) ~= 'number' or not (self.bpm > 0)
+        or self.bpm == math.huge then
+      error('Tempo: the beats per minute must be a number above 0', 2)
+    end
   end,
 
   --- Get tempo in microseconds per beat (for MIDI)
   -- @return Microseconds per quarter note
   get_microseconds_per_beat = function(self)
-    return math.floor(60000000 / self.bpm)
+    return math.floor(60000000 / self.bpm + 0.5)
+  end,
+
+  --- How long some beats last at this tempo.
+  -- @function Tempo:seconds
+  -- @tparam Tempo self
+  -- @tparam number beats
+  -- @treturn number Seconds
+  seconds = function(self, beats)
+    return beats * 60 / self.bpm
   end,
 
   --- Get tempo marking name if set

@@ -107,6 +107,29 @@ describe('TimeSignatureTests', function()
   end)
 end)
 
+describe('Beats of a measure', function()
+  local ts = require 'musica.time_signature'
+
+  it('should fill it', function()
+    for _, signature in ipairs{ts.common_time, ts.cut_time, ts.waltz_time,
+        ts.compound_duple, ts.compound_triple, ts.compound_quadruple} do
+      expect(signature:get_beat_unit() * signature:get_beats_per_measure())
+        .to.be_equal_to(signature:duration())
+    end
+    expect(ts.compound_duple:get_beat_unit()).to.be_equal_to(1.5)
+  end)
+
+  it('should be cut short', function()
+    expect(tostring(ts.waltz_time:shortened(1))).to.be_equal_to('1/4')
+    expect(tostring(ts.waltz_time:shortened(0.5))).to.be_equal_to('1/8')
+    expect(function() ts.waltz_time:shortened(1 / 3) end).to.throw()
+    expect(function() ts.waltz_time:shortened(7) end).to.throw()
+    expect(function() ts.waltz_time:shortened(0) end).to.throw()
+    local short = ts.TimeSignature{numerator=4, denominator=256}
+    expect(tostring(short:shortened(1 / 32))).to.be_equal_to('2/256')
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end

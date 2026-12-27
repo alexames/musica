@@ -35,9 +35,11 @@ local function build_layer(layer, fig_duration)
   if isinstance(rhythm, Rhythm) then
     local time = 0
     for _, dur in ipairs(rhythm.durations) do
-      notes:insert(Note{pitch=pitch, time=time,
-                        duration=note_duration or dur, volume=volume})
-      time = exact_beats(time + dur)
+      if dur > 0 then
+        notes:insert(Note{pitch=pitch, time=time,
+                          duration=note_duration or dur, volume=volume})
+      end
+      time = exact_beats(time + math.abs(dur))
     end
   elseif type(rhythm) == 'table' then
     -- Explicit {time, duration} pairs
