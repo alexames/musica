@@ -312,4 +312,52 @@ function numeral_of_chord(scale, chord)
   return result .. letters .. suffix
 end
 
+----------------------------------------------------------------------
+-- The chords of a scale
+----------------------------------------------------------------------
+
+--- The chord on a degree of a scale, made of every other note of it.
+-- @tparam Scale scale
+-- @tparam number degree From 0
+-- @tparam[opt=3] number size Notes: 3 for a triad, 4 for a seventh
+-- @treturn Chord Its quality has a name when its notes have one
+function diatonic_chord(scale, degree, size)
+  size = size or 3
+  if size < 1 or size > compat.len(scale) then
+    error('diatonic_chord: a chord of this scale has from 1 to '
+      .. compat.len(scale) .. ' notes', 2)
+  end
+  local pitches = List{}
+  for i = 0, size - 1 do pitches[i + 1] = scale:to_pitch(degree + 2 * i) end
+  local chord = Chord{pitches = pitches}
+  for _, quality in ipairs(qualities) do
+    if quality == chord.quality then
+      return Chord{root = chord.root, quality = quality}
+    end
+  end
+  return chord
+end
+
+--- The chords on every degree of a scale.
+-- @tparam Scale scale
+-- @tparam[opt=3] number size Notes in each chord
+-- @treturn List
+-- @usage
+-- diatonic_chords(Scale{tonic=Pitch.c4, mode=Mode.major})[5]  -- G major
+function diatonic_chords(scale, size)
+  local result = List{}
+  for degree = 0, compat.len(scale) - 1 do
+    result[degree + 1] = diatonic_chord(scale, degree, size)
+  end
+  return result
+end
+
+--- The dominant seventh whose root is a tritone away. It has the same third and
+-- seventh, so it can take the place of a dominant chord.
+-- @tparam Chord chord
+-- @treturn Chord With the same quality
+function tritone_substitute(chord)
+  return chord:transpose(PitchInterval.diminished_fifth)
+end
+
 return _M

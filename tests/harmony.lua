@@ -380,6 +380,26 @@ describe('More scales', function()
   end)
 end)
 
+describe('Chords of a scale', function()
+  local musica = require 'musica'
+  local Chord = musica.Chord
+  local c_major = musica.Scale{tonic=musica.Pitch.c4, mode=musica.Mode.major}
+
+  it('should have their names', function()
+    local names = {}
+    for i, chord in ipairs(musica.diatonic_chords(c_major, 4)) do
+      names[i] = chord:symbol()
+    end
+    expect(table.concat(names, ' '))
+      .to.be_equal_to('Cmaj7 Dm7 Em7 Fmaj7 G7 Am7 Bm7b5')
+  end)
+
+  it('should have tritone substitutes', function()
+    expect(musica.tritone_substitute(Chord('G7')):symbol())
+      .to.be_equal_to('Db7')
+  end)
+end)
+
 if main_file() then
   os.exit(unit.run_unit_tests() == 0 and 0 or 1)
 end
