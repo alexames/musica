@@ -64,6 +64,7 @@ build = {
       ["musica.chord"] = "src/scale/chord.lua",
       ["musica.mode"] = "src/scale/mode.lua",
       ["musica.modes"] = "src/scale/modes.lua",
+      ["musica.progression"] = "src/scale/progression.lua",
       ["musica.quality"] = "src/scale/quality.lua",
       ["musica.melodic"] = "src/scale/melodic.lua",
       ["musica.scale"] = "src/scale/scale.lua",
