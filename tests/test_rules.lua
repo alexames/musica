@@ -971,6 +971,24 @@ describe('Rules for harmony and melody', function()
     end
   end)
 
+  it('should choose a triplet length for each note', function()
+    -- Z3 before 4.16 could corrupt memory here on Windows.
+    local rules = {G.TotalDurationRule{exact_total=4}}
+    for i = 1, 8 do
+      local options = {}
+      for j, duration in ipairs{1 / 3, 2 / 3, 1} do
+        options[j] = G.FixedDurationRule{index=i, duration=duration}
+      end
+      table.insert(rules, AnyOfRule{rules=options})
+    end
+    local figure = G.Generator{context={num_notes=8}, rules=rules}
+      :generate_one()
+    expect(figure).to_not.be_nil()
+    for _, rule in ipairs(rules) do
+      expect((rule:validate(figure))).to.be_truthy()
+    end
+  end)
+
   it('should accept a long line of rounded triplets', function()
     local melody, thirds, others = {}, {}, {}
     for i = 1, 120 do

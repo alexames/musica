@@ -32,7 +32,7 @@ dependencies = {
    "llx-luajit >= 4.0",
    "lua-midi-luajit >= 2.0",
    -- For musica.generation, which nothing else in musica loads.
-   "lua-z3 >= 0.1.3",
+   "lua-z3 >= 0.1.4",
 }
 
 test = {
