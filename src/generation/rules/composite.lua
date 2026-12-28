@@ -74,6 +74,24 @@ AllOfRule = class 'AllOfRule' : extends(Rule) {
     return ctx:all(constraints)
   end,
 
+  --- Asks for what the child rules ask for.
+  preference = function(self, ctx)
+    local constraints = List{}
+    for _, child_rule in ipairs(self.rules) do
+      local preference = child_rule.enabled and child_rule:preference(ctx)
+      if preference then constraints:insert(preference) end
+    end
+    return ctx:all(constraints)
+  end,
+
+  possible_durations = function(self)
+    for _, child_rule in ipairs(self.rules) do
+      local durations = child_rule.enabled and child_rule:possible_durations()
+      if durations then return durations end
+    end
+    return nil
+  end,
+
   __tostring = function(self)
     return compat.format('AllOfRule{%d rules}', #self.rules)
   end,

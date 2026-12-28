@@ -14,7 +14,7 @@ local List = llx.List
 
 local Rule = rule_module.Rule
 local TOLERANCE = rule_module.TOLERANCE
-local TOTAL_TOLERANCE = rule_module.TOTAL_TOLERANCE
+local sum_tolerance = rule_module.sum_tolerance
 
 --- Rule constraining durations to a specific range.
 -- @type DurationRangeRule
@@ -107,17 +107,18 @@ TotalDurationRule = class 'TotalDurationRule' : extends(Rule) {
       total = total + note.duration
     end
 
+    local tolerance = sum_tolerance(#figure.notes)
     if self.exact_total then
-      if math.abs(total - self.exact_total) > TOTAL_TOLERANCE then
+      if math.abs(total - self.exact_total) > tolerance then
         return false, compat.format('Total duration %.3f != exact %.3f',
           total, self.exact_total)
       end
     else
-      if self.min_total and total < self.min_total - TOTAL_TOLERANCE then
+      if self.min_total and total < self.min_total - tolerance then
         return false, compat.format('Total duration %.3f below minimum %.3f',
           total, self.min_total)
       end
-      if self.max_total and total > self.max_total + TOTAL_TOLERANCE then
+      if self.max_total and total > self.max_total + tolerance then
         return false, compat.format('Total duration %.3f above maximum %.3f',
           total, self.max_total)
       end
@@ -132,7 +133,7 @@ TotalDurationRule = class 'TotalDurationRule' : extends(Rule) {
   to_z3 = function(self, ctx)
     return ctx:between(self:_sum(ctx), self.exact_total or self.min_total,
       self.exact_total or self.max_total, ctx:get_duration_precision(),
-      TOTAL_TOLERANCE)
+      sum_tolerance(ctx:get_num_notes()))
   end,
 
   _sum = function(self, ctx)
@@ -209,6 +210,12 @@ FixedDurationRule = class 'FixedDurationRule' : extends(Rule) {
     end
     return ctx:between(duration_var, self.duration, self.duration,
       ctx:get_duration_precision())
+  end,
+
+  --- Asks for the nearest duration, where several count as the one asked for.
+  preference = function(self, ctx)
+    local variable = ctx:duration_at(self.index)
+    return variable and variable:eq(ctx:duration_to_z3(self.duration)) or nil
   end,
 
   __tostring = function(self)

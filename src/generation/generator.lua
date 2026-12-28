@@ -93,15 +93,25 @@ end
 
 --- Holds the notes to multiples of the shortest written length that the
 -- precision has, and few notes to written lengths, as far as the rules allow.
+-- @param possible The only durations that notes can have, or nil
 -- @return Whether every note is held to a multiple
-local function prefer_written_lengths(ctx)
+local function prefer_written_lengths(ctx, possible)
   local durations = ctx:get_duration_vars()
   local unit = NOTE_LENGTHS[1]
   while unit * ctx:get_duration_precision() % 1 ~= 0 do unit = unit * 2 end
+  local regular = List{}
+  for _, length in ipairs(possible or {}) do
+    if length / unit % 1 == 0 then regular:insert(length) end
+  end
   local multiples = for_each(durations, function(duration, i)
+    -- Asked for multiples among a few other lengths, Z3 can fail with an
+    -- overflow, which ends the whole program on Windows.
+    if possible then return one_of(ctx, duration, regular) end
     return multiple_of(ctx, duration, unit, 'multiple_' .. i)
   end)
   if not ctx:prefer(ctx:all(multiples)) then
+    -- The defaults come first among a few lengths, so there is no more to ask.
+    if possible then return false end
     for _, multiple in ipairs(multiples) do ctx:prefer(multiple) end
     return false
   end
@@ -345,8 +355,10 @@ Generator = class 'Generator' {
     local random = self.seed and random_source(self.seed)
     local open_lengths = List{}
     local is_regular = false
+    local possible
     if solver:check() == 'sat' then
       for _, rule in ipairs(self.rules) do
+        possible = possible or rule.enabled and rule:possible_durations() or nil
         local preference = rule.enabled and rule:preference(ctx)
         if preference then ctx:prefer(preference) end
       end
@@ -361,7 +373,7 @@ Generator = class 'Generator' {
         function(duration) return duration:ge(shortest) end))
       -- Holding to written lengths also keeps generate_all from trying every
       -- thousandth of a beat.
-      is_regular = prefer_written_lengths(ctx)
+      is_regular = prefer_written_lengths(ctx, possible)
     end
     return function()
       if solver:check() ~= 'sat' then return nil end

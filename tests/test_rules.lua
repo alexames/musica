@@ -730,6 +730,29 @@ describe('Every rule', function()
     (contour.ascend_to{to = 2} .. contour.pedal{}):to_rule{
       {length = 2}, {length = 2}},
   }
+  local musica = require 'musica'
+  local chords = musica.Progression{chords = 'C D7 Am', durations = 2 / 3}
+  local against = Figure{melody = {{pitch = 62, duration = 0.5},
+    {pitch = 64, duration = 1 / 3}, {pitch = 59, duration = 0.5}}}
+  for _, rule in ipairs{
+      generation.ChordToneRule{progression = chords},
+      generation.ChordToneRule{progression = chords, every = 1 / 3},
+      generation.ChordToneRule{progression = chords, every = 0.5},
+      generation.CounterpointRule{against = against},
+      generation.CounterpointRule{against = make_figure({60, 67, 65})},
+      generation.CounterpointRule{against = make_figure({48, 50, 52, 53})},
+      generation.ForbiddenIntervalsRule{intervals = {2, 4}},
+      generation.LeapRecoveryRule{leap = 2, step = 2},
+      generation.MaxRepeatsRule{},
+      generation.MaxRepeatsRule{count = 2},
+      generation.SingleClimaxRule{},
+      generation.SingleClimaxRule{index = 2},
+      generation.RhythmRule{rhythm = musica.Rhythm{0.5, 0.25}},
+      generation.AllowedDurationsRule{durations = {0.5, 1 / 3, 1}}} do
+    table.insert(rules, rule)
+    table.insert(rules, NotRule{rule = rule})
+    table.insert(rules, AnyOfRule{rules = {rule, rising()}})
+  end
 
   local state = 3
   local function pick(choices)
@@ -828,6 +851,206 @@ describe('Every rule', function()
       num_notes = 1, duration_precision = 4}
     local fixed = generation.FixedDurationRule{index = 1, duration = 0.3}
     expect(function() fixed:to_z3(ctx) end).to.throw()
+  end)
+end)
+
+describe('Rules for harmony and melody', function()
+  local musica = require 'musica'
+  local G = generation
+  local against = make_figure({Pitch.c4, Pitch.d4, Pitch.f4, Pitch.e4})
+  local chords = musica.Progression{chords='C G7/F', durations=2}
+
+  -- Each: the rule, melodies that keep to it, and melodies that do not.
+  local cases = {
+    {G.ChordToneRule{progression=chords},
+     {{60, 64, 65, 71}, {67, 72, 67, 62}},
+     {{60, 62, 65, 71}, {60, 64, 64, 65}}},
+    {G.ChordToneRule{progression=chords, every=2},
+     {{60, 62, 65, 72}, {67, 61, 71, 61}},
+     {{62, 64, 65, 71}, {60, 62, 64, 65}}},
+    {G.CounterpointRule{against=against},
+     {{67, 65, 69, 67}, {60, 65, 62, 64}},
+     {{67, 69, 69, 67}, {72, 74, 69, 67}, {61, 65, 69, 67},
+      -- To the next octave, or the other way.
+      {67, 81, 69, 67}, {72, 62, 69, 67}, {79, 69, 69, 67}}},
+    {G.CounterpointRule{against=against, allow_parallels=true},
+     {{67, 69, 69, 67}}, {{66, 68, 69, 67}}},
+    {G.CounterpointRule{against=against, position='above'},
+     {{67, 65, 69, 67}}, {{60, 65, 62, 64}}},
+    {G.CounterpointRule{against=against, position='below'},
+     {{60, 59, 62, 60}}, {{67, 65, 69, 67}}},
+    {G.ForbiddenIntervalsRule{},
+     {{60, 67, 59, 64}},
+     {{60, 66, 67, 68}, {60, 62, 73, 72}, {70, 60, 62, 64}}},
+    {G.ForbiddenIntervalsRule{intervals={musica.PitchInterval('m3')}},
+     {{60, 64, 62, 60}}, {{60, 63, 62, 60}, {63, 60, 62, 64}}},
+    {G.LeapRecoveryRule{},
+     {{60, 67, 65, 64}, {67, 60, 62, 69}},
+     {{60, 67, 69, 71}, {67, 60, 59, 60}, {60, 67, 67, 65}, {60, 67, 64, 62}}},
+    {G.MaxRepeatsRule{}, {{60, 62, 60, 62}}, {{60, 60, 62, 64}}},
+    {G.MaxRepeatsRule{count=2}, {{60, 60, 62, 62}}, {{60, 62, 62, 62}}},
+    {G.SingleClimaxRule{}, {{60, 67, 60, 60}}, {{60, 67, 64, 67}}},
+    {G.SingleClimaxRule{index=2}, {{60, 67, 64, 65}}, {{67, 60, 64, 65}}},
+  }
+
+  -- What Z3 says of a melody, given as pitches and durations.
+  local function allows(rule, pitches, durations)
+    local context = G.GenerationContext{num_notes=#pitches}
+    local constraint = rule:to_z3(context)
+    if constraint then context:add_constraint(constraint) end
+    local fixed = llx.List{}
+    for i, pitch in ipairs(pitches) do
+      fixed:insert(context:pitch_at(i):eq(context:int_val(pitch)))
+      fixed:insert(context:duration_at(i):eq(context:int_val(
+        durations[i] * context:get_duration_precision())))
+    end
+    return context:allows(context:all(fixed))
+  end
+
+  it('should agree on what they accept, by hand and in Z3', function()
+    for i, case in ipairs(cases) do
+      for column = 2, 3 do
+        for j, pitches in ipairs(case[column]) do
+          local wanted = column == 2
+          local where = ('case %d, %s melody %d'):format(
+            i, wanted and 'good' or 'bad', j)
+          if (case[1]:validate(make_figure(pitches))) ~= wanted then
+            error('validate: ' .. where)
+          end
+          if allows(case[1], pitches, {1, 1, 1, 1}) ~= wanted then
+            error('to_z3: ' .. where)
+          end
+        end
+      end
+    end
+  end)
+
+  it('should limit durations', function()
+    local rhythm = G.RhythmRule{rhythm=musica.Rhythm{1, 0.5}}
+    local allowed = G.AllowedDurationsRule{durations={1, 0.5}}
+    for _, case in ipairs{{rhythm, {1, 0.5}, true}, {rhythm, {0.5, 1}, false},
+                          {rhythm, {1}, false}, {allowed, {0.5, 1}, true},
+                          {allowed, {0.5, 0.75}, false}} do
+      local rule, durations, wanted = case[1], case[2], case[3]
+      local melody, pitches = {}, {}
+      for i, duration in ipairs(durations) do
+        melody[i], pitches[i] = {pitch=60, duration=duration}, 60
+      end
+      expect((rule:validate(Figure{melody=melody}))).to.be_equal_to(wanted)
+      expect(allows(rule, pitches, durations)).to.be_equal_to(wanted)
+    end
+  end)
+
+  it('should know the chord after triplets', function()
+    local third = 1 / 3
+    local rhythm = musica.Rhythm{third, third, third, third, third, third, 2}
+    for _, every in ipairs{0, 1} do
+      local figure = G.Generator{seed=1, context={num_notes=7}, rules={
+        G.RhythmRule{rhythm=rhythm},
+        G.ChordToneRule{progression=musica.Progression{chords='C G',
+          durations=2}, every=every > 0 and every or nil},
+        G.TotalDurationRule{exact_total=4}}}:generate_one()
+      expect(figure).to_not.be_nil()
+      local class = llx.tointeger(figure.notes[7].pitch) % 12
+      expect(class == 7 or class == 11 or class == 2).to.be_truthy()
+    end
+  end)
+
+  it('should fill a total with triplets', function()
+    -- This once made Z3 fail with an overflow.
+    for _, precision in ipairs{1000, 960} do
+      local allowed = G.AllowedDurationsRule{durations={1 / 3, 2 / 3, 1}}
+      local rules = {AllOfRule{rules={allowed}},
+                     G.TotalDurationRule{exact_total=4}}
+      local figure = G.Generator{seed=1, rules=rules,
+        context={num_notes=8, duration_precision=precision}}:generate_one()
+      expect(figure).to_not.be_nil()
+      for _, rule in ipairs(rules) do
+        expect((rule:validate(figure))).to.be_truthy()
+      end
+    end
+  end)
+
+  it('should accept a long line of rounded triplets', function()
+    local melody, thirds, others = {}, {}, {}
+    for i = 1, 120 do
+      melody[i] = {pitch=67, duration=0.333}
+      others[i] = {pitch=60, duration=1 / 3}
+      thirds[i] = 1 / 3
+    end
+    local figure = Figure{melody=melody}
+    expect((G.RhythmRule{rhythm=musica.Rhythm(thirds)}:validate(figure)))
+      .to.be_truthy()
+    expect((G.CounterpointRule{against=Figure{melody=others}}
+      :validate(figure))).to.be_truthy()
+  end)
+
+  it('should not mistake a long melody for a longer one', function()
+    local melody = {}
+    for i = 1, 300 do melody[i] = {pitch=60, duration=0.125} end
+    local figure = Figure{melody=melody}
+    expect((G.TotalDurationRule{exact_total=37.5}:validate(figure)))
+      .to.be_truthy()
+    expect((G.TotalDurationRule{exact_total=37.625}:validate(figure)))
+      .to.be_falsy()
+  end)
+
+  it('should have exact durations where the precision has them', function()
+    for _, rule in ipairs{
+        G.RhythmRule{rhythm=musica.Rhythm{1 / 3, 1 / 3}},
+        G.AllowedDurationsRule{durations={1 / 3}},
+        G.FixedDurationRule{index=2, duration=1 / 3}} do
+      local figure = G.Generator{rules={rule},
+        context={num_notes=2, duration_precision=3000}}:generate_one()
+      expect(math.abs(figure.notes[2].duration - 1 / 3) < 1e-9)
+        .to.be_truthy()
+    end
+  end)
+
+  it('should see notes that do not follow one another', function()
+    local figure = Figure{duration=10, notes={
+      musica.Note{pitch=67, time=0, duration=1},
+      musica.Note{pitch=65, time=5, duration=1}}}
+    expect((G.RhythmRule{rhythm=musica.Rhythm{1, 1}}:validate(figure)))
+      .to.be_falsy()
+    expect((G.CounterpointRule{against=make_figure({60, 62})}
+      :validate(figure))).to.be_falsy()
+  end)
+
+  it('should be solved together, in a range that can be sung', function()
+    for seed = 1, 3 do
+      local rules = {
+        InScaleRule{scale=Scale{tonic=Pitch.c4, mode=Mode.major}},
+        G.CounterpointRule{against=against, position='above'},
+        G.LeapRecoveryRule{}, G.MaxRepeatsRule{}, G.SingleClimaxRule{}}
+      local figure = G.Generator{seed=seed, context={num_notes=4}, rules=rules}
+        :generate_one()
+      expect(figure).to_not.be_nil()
+      for _, rule in ipairs(rules) do
+        expect((rule:validate(figure))).to.be_truthy()
+      end
+      for _, note in ipairs(figure.notes) do
+        expect(llx.tointeger(note.pitch) <= 84).to.be_truthy()
+      end
+    end
+  end)
+
+  it('should refuse what they cannot use', function()
+    expect(function() G.ChordToneRule{} end).to.throw()
+    expect(function() G.CounterpointRule{} end).to.throw()
+    expect(function() G.CounterpointRule{against=against, position='on'} end)
+      .to.throw()
+    expect(function() G.RhythmRule{rhythm=musica.Rhythm{1, -1}} end).to.throw()
+    expect(function() G.MaxRepeatsRule{count=0} end).to.throw()
+    expect(function() G.LeapRecoveryRule{leap=0} end).to.throw()
+    expect(function() G.LeapRecoveryRule{step=1.5} end).to.throw()
+    expect(function() G.SingleClimaxRule{index=1.5} end).to.throw()
+    expect(function() G.AllowedDurationsRule{} end).to.throw()
+    expect(function() G.AllowedDurationsRule{durations={0}} end).to.throw()
+    expect(function() G.ForbiddenIntervalsRule{intervals={6.5}} end).to.throw()
+    expect(function()
+      G.CounterpointRule{against=against, consonances={3.5}}
+    end).to.throw()
   end)
 end)
 
